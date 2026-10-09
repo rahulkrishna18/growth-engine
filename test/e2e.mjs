@@ -1,0 +1,166 @@
+// End-to-end test of the built app without social accounts. Drives the real
+// Electron window with a throwaway data folder, so saved sessions are never
+// touched. Nothing is posted: Chrome is replaced by a stand-in
+// (fixtures/fake-chrome.sh), sign-in windows load a local test page, and
+// every write is attempted while signed out and must be refused.
+import { execFileSync } from 'node:child_process'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const require = createRequire(path.join(root, 'package.json'))
+const { _electron: electron } = require('playwright')
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'jsd-e2e-'))
+const chromeLog = path.join(userData, 'fake-chrome-args.txt')
+const results = []
+const record = (id, name, pass, detail) => {
+  const verdict = pass === 'INFO' ? 'INFO' : pass ? 'PASS' : 'FAIL'
+  results.push({ id, name, verdict, detail })
+  console.log(`${verdict === 'PASS' ? '✔' : verdict === 'INFO' ? '•' : '✘'} ${id} ${name}${detail !== undefined ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`)
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+async function until(fn, timeout, every = 500) {
+  for (const end = Date.now() + timeout; Date.now() < end; await sleep(every)) { const v = await fn(); if (v) return v }
+  return null
+}
+// A Chrome History database with one "post created" visit, as Chrome writes it.
+function writeHistory(thingId, subreddit) {
+  const dir = path.join(userData, 'chrome-profile', 'Default')
+  fs.mkdirSync(dir, { recursive: true })
+  const db = path.join(dir, 'History')
+  const chromeTime = (BigInt(Date.now()) * 1000n + 11644473600000000n).toString()
+  const url = `https://www.reddit.com/r/${subreddit}/?created=${thingId}&createdPostType=text`
+  execFileSync('/usr/bin/sqlite3', [db, `create table if not exists urls(id integer primary key, url text); create table if not exists visits(id integer primary key, url integer, visit_time integer);
+    insert into urls(url) values('${url}'); insert into visits(url, visit_time) values(last_insert_rowid(), ${chromeTime});`])
+}
+
+const env = {
+  ...process.env,
+  JSD_USER_DATA: userData,
+  JSD_CHROME_PATH: path.join(root, 'test', 'fixtures', 'fake-chrome.sh'),
+  JSD_FAKE_CHROME_LOG: chromeLog,
+  // electron-mode.js (reused) loads this instead of the sites' login pages.
+  JG_POC_TEST_LOGIN_URL: 'data:text/html,<title>Test sign-in page</title><p>test</p>',
+}
+delete env.ELECTRON_RUN_AS_NODE
+// colorScheme: null — no Playwright override, so pages see the app's own light/dark setting.
+const app = await electron.launch({ args: [root], env, colorScheme: null })
+try {
+  const win = await app.firstWindow()
+  await win.waitForLoadState('domcontentloaded')
+  record('E1', 'App window opens', (await win.title()) === 'Growth Engine', await win.title())
+
+  // First run: the administrator account (app sign-in arrived in Phase 2).
+  await win.waitForSelector('[data-setup-form]', { timeout: 15000 })
+  await win.fill('[data-setup-form] [data-name]', 'Test Admin')
+  await win.fill('[data-setup-form] [data-email]', 'admin@example.com')
+  await win.fill('[data-setup-form] [data-password]', 'correct horse 1')
+  await win.fill('[data-setup-form] [data-password-repeat]', 'correct horse 1')
+  await win.click('[data-setup-form] [data-submit]')
+  await win.waitForSelector('[data-user-name]', { timeout: 15000 })
+
+  // Status checks run in the background automation host (Electron, no Dock icon).
+  const settled = await until(async () => {
+    const s = await win.evaluate(() => window.jsd.accounts.list())
+    return s.every((a) => !['unknown', 'checking'].includes(a.state)) ? s : null
+  }, 120000, 1000)
+  record('E2', 'Accounts checked for all three platforms; none connected with an empty session', !!settled && settled.every((a) => a.state !== 'connected'),
+    settled ? Object.fromEntries(settled.map((a) => [a.platform, a.state])) : 'did not settle')
+  const logs = await win.evaluate(() => window.jsd.system.logs())
+  record('E3', 'Automation host started in the background', logs.some((l) => /\[automation host\] ready/.test(l.text)), logs.find((l) => /automation host/.test(l.text))?.text)
+
+  const modeUi = await win.evaluate(() => {
+    const options = [...document.querySelectorAll('option')].map((o) => o.value.toLowerCase())
+    return { modeOptions: options.filter((v) => ['headless', 'hidden', 'visible', 'electron'].includes(v)), text: /headless|hidden mode|visible mode|browser mode/i.test(document.body.innerText) }
+  })
+  record('E4', 'No browser mode selection anywhere in the UI', modeUi.modeOptions.length === 0 && !modeUi.text, modeUi)
+
+  // Discover while signed out, through the UI.
+  await win.click('[data-nav="search"]')
+  await win.click('[data-search]')
+  const searchError = await win.waitForSelector('[data-search-error]', { timeout: 90000 }).then((e) => e.textContent()).catch(() => '')
+  record('E5', 'Search while signed out is refused with a clear message', /not signed in|connect|rejected/i.test(searchError), searchError)
+
+  const comment = await win.evaluate(() => window.jsd.jobs.run({ kind: 'comment', platform: 'linkedin', args: { url: 'https://www.linkedin.com/feed/update/urn:li:activity:1/', text: 'test, must not post' } }))
+  record('E6', 'Comment while signed out is refused (nothing typed)', !comment.ok && ['NOT_LOGGED_IN', 'PLATFORM_BLOCKED'].includes(comment.code), comment.error)
+  const publish = await win.evaluate(() => window.jsd.jobs.run({ kind: 'publish', platform: 'x', args: { text: 'test, must not post' } }))
+  record('E7', 'Publish while signed out is refused', !publish.ok && ['NOT_LOGGED_IN', 'PLATFORM_BLOCKED'].includes(publish.code), publish.error)
+  const redditPublish = await win.evaluate(() => window.jsd.jobs.run({ kind: 'publish', platform: 'reddit', args: { text: 'x' } }))
+  record('E8', 'Automated Reddit publishing does not exist (Reddit posts go through Chrome)', !redditPublish.ok && redditPublish.code === 'NOT_SUPPORTED', redditPublish.error)
+  const notAllowed = await win.evaluate(() => window.jsd.jobs.run({ kind: 'verifyRedditPost', platform: 'reddit', args: {} }))
+  record('E9', 'The UI cannot start internal jobs directly', !notAllowed.ok && notAllowed.code === 'BAD_INPUT', notAllowed.error)
+
+  // Sign-in window (loads the local test page instead of LinkedIn).
+  await win.click('[data-nav="accounts"]')
+  await win.click('[data-connect="linkedin"]')
+  const signInWin = await app.waitForEvent('window', { timeout: 20000 }).catch(() => null)
+  const banner = await win.waitForSelector('text=A sign-in window for LinkedIn is open', { timeout: 10000 }).then(() => true).catch(() => false)
+  record('E10', 'Connect opens an in-app sign-in window and explains it', !!signInWin && banner, signInWin ? await signInWin.title() : 'no window')
+  await win.click('text=Close window')
+  const closed = await until(async () => (await win.evaluate(() => window.jsd.accounts.list())).every((a) => !a.signingIn), 20000)
+  record('E11', 'Closing the sign-in window hands the session to the host and resumes', !!closed, logs.length)
+
+  // Reddit draft: open in (stand-in) Chrome with the draft in the link.
+  await win.click('[data-nav="compose"]')
+  await win.click('button:visible:has-text("Reddit")')
+  await win.fill('[data-reddit-subreddit]', 'test')
+  await win.fill('[data-reddit-title]', 'E2E title & more?')
+  await win.fill('[data-reddit-body]', 'Line one\nLine two')
+  await win.click('[data-reddit-open]')
+  const opened = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.status === 'draft_open'), 10000)
+  const args = await until(() => (fs.existsSync(chromeLog) ? fs.readFileSync(chromeLog, 'utf8').trim().split('\n') : null), 5000)
+  const url = args && args.find((a) => a.startsWith('https://'))
+  const parsed = url ? new URL(url) : null
+  record('E12', 'Open draft starts Chrome with the app\'s profile and the draft in the link',
+    !!opened && !!args && args.includes(`--user-data-dir=${path.join(userData, 'chrome-profile')}`) && parsed?.pathname === '/r/test/submit/' && parsed.searchParams.get('title') === 'E2E title & more?' && parsed.searchParams.get('text') === 'Line one\nLine two',
+    args)
+
+  // Chrome records Reddit's ?created=t3_<id> redirect in History: the app picks it up.
+  writeHistory('t3_e2eabc', 'test')
+  const detected = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.thingId === 't3_e2eabc' && p.status !== 'draft_open'), 30000)
+  record('E13', 'Post ID detected from Chrome History (a hint only, then verified with Reddit)', !!detected, detected && { status: detected.status, note: detected.note })
+  const verifyAttempt = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.thingId === 't3_e2eabc' && p.checks > 0), 90000)
+  record('E14', 'Status is not "live" without Reddit confirming it (signed out here)', !!verifyAttempt && verifyAttempt.status !== 'live', verifyAttempt && { status: verifyAttempt.status, note: verifyAttempt.note })
+
+  // Second draft: no History hit; "I've posted" then the paste-a-link fallback.
+  await win.fill('[data-reddit-title]', 'E2E second draft')
+  await win.click('[data-reddit-open]')
+  const second = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.title === 'E2E second draft' && p.status === 'draft_open'), 15000)
+  await win.click('[data-reddit-posted]')
+  const unconfirmed = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.title === 'E2E second draft' && p.status === 'unconfirmed'), 120000, 1000)
+  record('E15', '"I\'ve posted" without a post found ends as Not confirmed, never as Live', !!second && !!unconfirmed, unconfirmed && unconfirmed.note)
+  const bad = unconfirmed ? await win.evaluate((id) => window.jsd.reddit.submitUrl(id, 'https://example.com/nope'), unconfirmed.id) : null
+  const good = unconfirmed ? await win.evaluate((id) => window.jsd.reddit.submitUrl(id, 'https://www.reddit.com/r/test/comments/e2exyz/e2e_second_draft/'), unconfirmed.id) : null
+  const withId = await win.evaluate(() => window.jsd.reddit.list()).then((l) => l.find((p) => p.title === 'E2E second draft'))
+  record('E16', 'Pasted link: non-Reddit links rejected, a post link gives its ID', !!bad && !bad.ok && !!good && withId?.thingId === 't3_e2exyz', { bad: bad && bad.error, thingId: withId?.thingId })
+
+  await win.click('[data-nav="activity"]')
+  const rows = await win.$$eval('[data-job]', (els) => els.map((e) => e.getAttribute('data-job')))
+  record('E17', 'Activity lists the jobs that ran', rows.includes('discover') && rows.includes('comment'), rows.slice(0, 8))
+
+  // Appearance: System / Light / Dark, applied app-wide and saved.
+  await win.click('[data-nav="settings"]')
+  const looks = async () => win.evaluate(() => ({ dark: matchMedia('(prefers-color-scheme: dark)').matches, bg: getComputedStyle(document.body).backgroundColor }))
+  await win.click('[data-theme-option="dark"]')
+  const dark = await until(async () => { const l = await looks(); return l.dark ? l : null }, 5000, 200)
+  await win.click('[data-theme-option="light"]')
+  const light = await until(async () => { const l = await looks(); return l.dark ? null : l }, 5000, 200)
+  await win.click('[data-theme-cycle]') // light -> dark
+  const cycled = await until(async () => (await win.evaluate(() => window.jsd.system.getTheme())) === 'dark', 5000, 200)
+  await sleep(500)
+  // Saved in the app's database (settings table); read-only while the app runs.
+  const Database = require('better-sqlite3')
+  const store = new Database(path.join(userData, 'data', 'app.db'), { readonly: true, fileMustExist: true })
+  const saved = JSON.parse(store.prepare("SELECT value FROM settings WHERE key = 'theme'").get()?.value ?? 'null')
+  store.close()
+  record('E18', 'Light and dark mode switch the whole UI and are saved', !!dark && !!light && dark.bg !== light.bg && !!cycled && saved === 'dark', { dark: dark?.bg, light: light?.bg, saved })
+} finally {
+  await app.close().catch(() => {})
+}
+const failed = results.filter((r) => r.verdict === 'FAIL').length
+fs.writeFileSync(path.join(root, 'test', 'e2e-results.json'), JSON.stringify({ at: new Date().toISOString(), results }, null, 2))
+console.log(`\nPASS ${results.filter((r) => r.verdict === 'PASS').length} · FAIL ${failed} · INFO ${results.filter((r) => r.verdict === 'INFO').length}`)
+process.exit(failed ? 1 : 0)

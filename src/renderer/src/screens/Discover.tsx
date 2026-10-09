@@ -1,0 +1,131 @@
+import { useMemo, useState } from 'react'
+import { ExternalLink, MessageSquare, Search, Send } from 'lucide-react'
+import { PLATFORMS, PLATFORM_LABEL, type FoundPost, type Platform } from '@shared/types'
+import { normalizeFoundPost, type RawFoundPost } from '@shared/normalize'
+import { Engagement, ExpandableText } from '../components/PostCard'
+import { Badge, Button, Card, EmptyState, Field, Input, Notice, PageHeader, PlatformMark, Segmented, Select, Textarea, cx } from '../components/ui'
+import { outcomeError, when } from '../lib/format'
+import { useStore } from '../lib/store'
+
+const lines = (v: string): string[] => v.split('\n').map((s) => s.trim()).filter(Boolean)
+// Comment limits from browser.js (commentLengthLimit); X has none there.
+const COMMENT_LIMIT: Partial<Record<Platform, number>> = { linkedin: 3000, reddit: 10000 }
+
+export function Discover() {
+  const { accounts } = useStore()
+  const [platform, setPlatform] = useState<Platform>('reddit')
+  const [queries, setQueries] = useState('customer support software')
+  const [mustContain, setMustContain] = useState('')
+  const [limit, setLimit] = useState(10)
+  const [sort, setSort] = useState('relevance')
+  const [time, setTime] = useState('week')
+  const [datePosted, setDatePosted] = useState('')
+  const [order, setOrder] = useState('latest')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [results, setResults] = useState<{ platform: Platform; posts: FoundPost[]; ms: number } | null>(null)
+
+  const search = async () => {
+    setBusy(true); setError('')
+    const r = await window.jsd.jobs.run<{ posts: FoundPost[]; ms: number }>({
+      kind: 'discover', platform,
+      label: `Search ${PLATFORM_LABEL[platform]}: ${lines(queries).join(', ').slice(0, 60)}`,
+      args: { queries: lines(queries), mustContain: lines(mustContain), limit, filters: { sort, time, datePosted, order } },
+    })
+    setBusy(false)
+    if (r.ok) setResults({ platform, posts: r.value.posts, ms: r.value.ms })
+    else setError(outcomeError(r))
+  }
+
+  return (
+    <div>
+      <PageHeader title="Quick search" subtitle="Search without saving the results. To keep posts and track replies, run a project from its Inbox." />
+      <Card className="mb-6">
+        <form onSubmit={(e) => { e.preventDefault(); search() }} className="grid gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <Segmented value={platform} onChange={setPlatform}
+              options={PLATFORMS.map((p) => ({ value: p, label: <><PlatformMark platform={p} size="sm" />{PLATFORM_LABEL[p]}</> }))} />
+            {accounts[platform].state !== 'connected' && <Badge tone="warn">{PLATFORM_LABEL[platform]} is not connected</Badge>}
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            <Field label="Search phrases" hint="one per line"><Textarea rows={3} value={queries} onChange={(e) => setQueries(e.target.value)} /></Field>
+            <Field label="Must contain" hint="optional · one group per line, commas = any of"><Textarea rows={3} value={mustContain} onChange={(e) => setMustContain(e.target.value)} placeholder="support, helpdesk, ticket" /></Field>
+          </div>
+          <div className="flex flex-wrap items-end gap-3">
+            {platform === 'reddit' && <>
+              <Field label="Sort" className="w-36"><Select value={sort} onChange={(e) => setSort(e.target.value)}>{['relevance', 'new', 'hot', 'top', 'comments'].map((o) => <option key={o}>{o}</option>)}</Select></Field>
+              <Field label="Time" className="w-32"><Select value={time} onChange={(e) => setTime(e.target.value)}>{['day', 'week', 'month', 'year', 'all'].map((o) => <option key={o}>{o}</option>)}</Select></Field>
+            </>}
+            {platform === 'linkedin' && <Field label="Date posted" className="w-40"><Select value={datePosted} onChange={(e) => setDatePosted(e.target.value)}>
+              <option value="">any time</option><option value="past-24h">past 24 hours</option><option value="past-week">past week</option><option value="past-month">past month</option></Select></Field>}
+            {platform === 'x' && <Field label="Order" className="w-32"><Select value={order} onChange={(e) => setOrder(e.target.value)}><option value="latest">latest</option><option value="top">top</option></Select></Field>}
+            {platform !== 'linkedin' && <Field label="Limit per phrase" className="w-32"><Input type="number" min={1} max={50} value={limit} onChange={(e) => setLimit(Number(e.target.value) || 10)} /></Field>}
+            <Button type="submit" busy={busy} icon={<Search className="size-4" />} className="ml-auto" data-search>Search</Button>
+          </div>
+        </form>
+      </Card>
+
+      {error && <div className="mb-5" data-search-error><Notice tone="bad">{error}</Notice></div>}
+      {results && (
+        <div className="mb-3 flex items-center gap-2 text-[13px] text-zinc-500">
+          <PlatformMark platform={results.platform} size="sm" /> {results.posts.length} posts · {(results.ms / 1000).toFixed(1)} s
+        </div>
+      )}
+      {results && results.posts.length === 0 && <EmptyState icon={<Search className="size-6" />} title="No posts matched">Try other phrases, or remove the "must contain" groups.</EmptyState>}
+      {!results && !error && <EmptyState icon={<Search className="size-6" />} title="No search yet">Pick a platform, enter phrases and search. Results show the author, date, link and full text.</EmptyState>}
+      <div className="grid gap-4">
+        {results?.posts.map((post) => <PostCard key={post.url} post={post} />)}
+      </div>
+    </div>
+  )
+}
+
+function PostCard({ post: found }: { post: FoundPost }) {
+  // Same cleaning as the Inbox: LinkedIn's own header and footer removed, no
+  // duplicate title, counts read where the platform gives them.
+  const post = useMemo(() => {
+    const clean = normalizeFoundPost(found as unknown as RawFoundPost, Date.now())
+    return { ...found, title: clean.title, body: clean.body, counts: clean.counts }
+  }, [found])
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [status, setStatus] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
+  const limit = COMMENT_LIMIT[post.platform]
+
+  const reply = async () => {
+    const comment = text.trim()
+    if (!comment) return
+    if (!await window.jsd.system.confirm(`Post this comment publicly on ${PLATFORM_LABEL[post.platform]} from your account?`, comment)) return
+    setBusy(true); setStatus(null)
+    const r = await window.jsd.jobs.run<{ verified?: boolean }>({ kind: 'comment', platform: post.platform, label: `Comment on ${PLATFORM_LABEL[post.platform]}: ${(post.title || post.body).slice(0, 50)}`, args: { url: post.url, text: comment } })
+    setBusy(false)
+    if (r.ok) { setStatus({ tone: 'ok', text: r.value.verified ? 'Posted and verified.' : 'Posted.' }); setText('') }
+    else setStatus({ tone: 'bad', text: outcomeError(r) })
+  }
+
+  return (
+    <Card>
+      <div className="mb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] text-zinc-500">
+        <PlatformMark platform={post.platform} size="sm" />
+        <span className="font-semibold text-zinc-800 dark:text-zinc-200">{post.author || 'Unknown author'}</span>
+        {post.headline && <span className="max-w-xs truncate">{post.headline}</span>}
+        {post.community && <span>r/{post.community}</span>}
+        <span>· {when(post.postedAt, post.relativeTime)}</span>
+        <button className="ml-auto inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => window.jsd.system.openExternal(post.url)}>
+          Open <ExternalLink className="size-3.5" />
+        </button>
+      </div>
+      {post.title && <h3 className="selectable mb-1 text-[14.5px] font-semibold">{post.title}</h3>}
+      <ExpandableText text={post.body} lines={4} />
+      <div className="mt-2"><Engagement platform={post.platform} counts={post.counts} /></div>
+      <div className="mt-4 flex items-start gap-2">
+        <Textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a reply…" />
+        <Button onClick={reply} busy={busy} disabled={!text.trim() || (limit !== undefined && text.length > limit)} icon={<Send className="size-4" />}>Reply</Button>
+      </div>
+      <div className="mt-2 flex items-center gap-3 text-[12px]">
+        {limit !== undefined && <span className={cx('text-zinc-400', text.length > limit && 'text-red-500')}>{text.length}/{limit}</span>}
+        {status && <span className={status.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}><MessageSquare className="mr-1 inline size-3.5" />{status.text}</span>}
+      </div>
+    </Card>
+  )
+}

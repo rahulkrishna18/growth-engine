@@ -1,0 +1,90 @@
+// The only bridge between the UI and the app. No Node access in the page.
+import { contextBridge, ipcRenderer } from 'electron'
+import { EVENTS, IPC, type JsdApi } from '@shared/ipc'
+
+// Typed by JsdApi; the main process checks every argument.
+const call = (channel: string, ...args: unknown[]): Promise<never> => ipcRenderer.invoke(channel, ...args) as Promise<never>
+
+const api: JsdApi = {
+  auth: {
+    state: () => call(IPC.authState),
+    setup: (input) => call(IPC.authSetup, input),
+    signIn: (input) => call(IPC.authSignIn, input),
+    signOut: () => call(IPC.authSignOut),
+    changePassword: (oldPassword, newPassword) => call(IPC.authChangePassword, oldPassword, newPassword),
+  },
+  users: {
+    list: () => call(IPC.usersList),
+    create: (input) => call(IPC.usersCreate, input),
+    update: (id, patch) => call(IPC.usersUpdate, id, patch),
+    resetPassword: (id, password) => call(IPC.usersResetPassword, id, password),
+  },
+  accounts: {
+    list: () => call(IPC.accountsList),
+    refresh: (platform) => call(IPC.accountsRefresh, platform),
+    signIn: (platform) => call(IPC.signIn, platform),
+    finishSignIn: () => call(IPC.signInFinish),
+    signOut: (platform) => call(IPC.signOut, platform),
+  },
+  projects: {
+    list: () => call(IPC.projectsList),
+    create: (input) => call(IPC.projectsCreate, input),
+    update: (id, input) => call(IPC.projectsUpdate, id, input),
+    remove: (id) => call(IPC.projectsDelete, id),
+    current: () => call(IPC.projectsCurrent),
+    setCurrent: (id) => call(IPC.projectsSetCurrent, id),
+  },
+  posts: {
+    query: (q) => call(IPC.postsQuery, q),
+    setStatus: (id, status) => call(IPC.postsSetStatus, id, status),
+    comment: (id, text, suggestionId) => call(IPC.postsComment, id, text, suggestionId),
+    discover: (projectId, platforms) => call(IPC.discoveryRun, projectId, platforms),
+  },
+  jobs: {
+    run: (request) => call(IPC.jobsRun, request),
+    list: () => call(IPC.jobsList),
+    cancel: (id) => call(IPC.jobsCancel, id),
+  },
+  activity: { list: () => call(IPC.activityList) },
+  ai: {
+    status: () => call(IPC.aiStatus),
+    save: (settings) => call(IPC.aiSave, settings),
+    test: () => call(IPC.aiTest),
+    suggest: (postId, promotion) => call(IPC.aiSuggest, postId, promotion),
+    regenerate: (postId, options) => call(IPC.aiRegenerate, postId, options),
+    versions: (postId) => call(IPC.aiVersions, postId),
+    draftPost: (request) => call(IPC.aiDraftPost, request),
+  },
+  reports: {
+    get: (query) => call(IPC.reportsGet, query),
+    export: (query, format) => call(IPC.reportsExport, query, format),
+    dashboard: (projectId) => call(IPC.dashboardGet, projectId ?? null),
+  },
+  reddit: {
+    list: () => call(IPC.redditList),
+    openDraft: (draft) => call(IPC.redditOpenDraft, draft),
+    markPosted: (id) => call(IPC.redditMarkPosted, id),
+    cancel: (id) => call(IPC.redditCancel, id),
+    submitUrl: (id, url) => call(IPC.redditSubmitUrl, id, url),
+    recheck: (id) => call(IPC.redditRecheck, id),
+  },
+  system: {
+    confirm: (message, detail) => call(IPC.confirm, message, detail),
+    openExternal: (url) => call(IPC.openExternal, url),
+    copy: (text) => call(IPC.copy, text),
+    info: () => call(IPC.info),
+    revealData: () => call(IPC.revealData),
+    logs: () => call(IPC.logs),
+    getTheme: () => call(IPC.getTheme),
+    setTheme: (theme) => call(IPC.setTheme, theme),
+    showFile: (path) => call(IPC.showFile, path),
+  },
+  on: (event, listener) => {
+    const channel = EVENTS[event]
+    const handler = (_e: Electron.IpcRendererEvent, payload: Parameters<typeof listener>[0]): void => listener(payload)
+    ipcRenderer.on(channel, handler)
+    return () => { ipcRenderer.removeListener(channel, handler) }
+  },
+}
+
+contextBridge.exposeInMainWorld('jsd', api)

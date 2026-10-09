@@ -1,0 +1,43 @@
+# macOS packaging. Internal builds: ad-hoc signed (identity "-"), not
+# notarized. For wider distribution set a Developer ID identity, turn on
+# notarize, and ship the automation host as a prebuilt signed helper bundle
+# (README, Distribution).
+appId: com.growthengine.app
+productName: Growth Engine
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - automation/**
+  - package.json
+  - "!**/*.map"
+  # better-sqlite3 ships prebuilt binaries for every OS; a Mac build needs only darwin-*.
+  - "!node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node"
+  - "!node_modules/better-sqlite3/{src,deps}/**"
+# The automation worker runs as a utilityProcess and Playwright reads its own
+# files at runtime: keep both outside the asar archive.
+asarUnpack:
+  - automation/**
+  - node_modules/playwright/**
+  - node_modules/playwright-core/**
+  - node_modules/better-sqlite3/prebuilds/**
+npmRebuild: false
+mac:
+  category: public.app-category.productivity
+  target:
+    - target: dmg
+    - target: zip
+  identity: "-"
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  notarize: false
+electronFuses:
+  runAsNode: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true
+  # Off until the automation host ships as a signed helper (README).
+  enableCookieEncryption: false

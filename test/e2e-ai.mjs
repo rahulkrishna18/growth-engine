@@ -1,0 +1,188 @@
+// Phases 4 and 5 in the real app: AI replies (suggest, why, regenerate,
+// versions, edit and post), Draft with AI in Compose, Settings → AI, the
+// project's automatic-suggestions option, the narrow-window sidebar. Test mode
+// (JSD_AI_FAKE=1): canned answers, no AI service is called, nothing costs.
+// Throwaway data folder; no social accounts, nothing posted.
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const require = createRequire(path.join(root, 'package.json'))
+const { _electron: electron } = require('playwright')
+const Database = require('better-sqlite3')
+const userData = fs.mkdtempSync(path.join(os.tmpdir(), 'jsd-ai-'))
+const results = []
+const record = (id, name, pass, detail) => {
+  results.push({ id, name, verdict: pass ? 'PASS' : 'FAIL', detail })
+  console.log(`${pass ? '✔' : '✘'} ${id} ${name}${detail !== undefined ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`)
+}
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+async function until(fn, timeout, every = 300) {
+  for (const end = Date.now() + timeout; Date.now() < end; await sleep(every)) { const v = await fn().catch(() => null); if (v) return v }
+  return null
+}
+const dbFile = path.join(userData, 'data', 'app.db')
+const withDb = (fn) => { const d = new Database(dbFile); d.pragma('busy_timeout = 5000'); try { return fn(d) } finally { d.close() } }
+
+const env = { ...process.env, JSD_USER_DATA: userData, JSD_AI_FAKE: '1', JSD_CHROME_PATH: path.join(root, 'test', 'fixtures', 'fake-chrome.sh') }
+delete env.ELECTRON_RUN_AS_NODE
+const app = await electron.launch({ args: [root], env, colorScheme: null })
+try {
+  const win = await app.firstWindow()
+  await win.waitForLoadState('domcontentloaded')
+  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false }) })
+
+  await win.waitForSelector('[data-setup-form]', { timeout: 15000 })
+  await win.uncheck('[data-setup-form] [data-remember]')
+  await win.fill('[data-setup-form] [data-name]', 'Ada Admin')
+  await win.fill('[data-setup-form] [data-email]', 'ada@example.com')
+  await win.fill('[data-setup-form] [data-password]', 'admin pass 123')
+  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123')
+  await win.click('[data-setup-form] [data-submit]')
+  await win.waitForSelector('[data-user-name]', { timeout: 15000 })
+
+  // ---- the project, with automatic suggestions on ----
+  await win.click('[data-nav="projects"]')
+  await win.click('[data-new-project]')
+  await win.fill('[data-field="name"]', 'Helpdesk Copilot')
+  await win.fill('[data-field="description"]', 'Drafts first replies for support teams.')
+  await win.fill('[data-field="groups"]', 'helpdesk, support desk')
+  await win.fill('[data-field="queries-reddit"]', 'helpdesk backlog')
+  await win.check('[data-field="autoGenerate"]')
+  await win.click('[data-save-project]')
+  await win.waitForSelector('[data-project-name]', { timeout: 10000 })
+  const project = (await win.evaluate(() => window.jsd.projects.list()))[0]
+  record('A1', 'Project editor: "suggest replies automatically" is saved with the project', project?.autoGenerate === true, { autoGenerate: project?.autoGenerate })
+
+  // ---- two posts in the inbox ----
+  const owner = withDb((d) => d.prepare('SELECT id FROM users').get().id)
+  const now = Date.now()
+  const postIds = [randomUUID(), randomUUID()]
+  withDb((d) => {
+    const ins = d.prepare(`INSERT INTO discovered_posts (id, user_id, project_id, platform, external_id, url, title, body, author, author_headline, community, posted_at, posted_at_approx, relative_time,
+      first_seen_at, fetched_at, like_count, comment_count, share_count, view_count, keyword_matches, content_hash, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, '', ?, ?, 0, '', ?, ?, 3, 2, NULL, NULL, ?, ?, 'new', ?, ?)`)
+    ins.run(postIds[0], owner, project.id, 'reddit', 'reddit:a', 'https://example.com/reddit/a', 'Helpdesk for a team of five?', 'Every agent answers the same questions differently and the backlog keeps growing.', 'u/quiet_ops', 'sysadmin', now - 3_600_000, now, now, JSON.stringify([['helpdesk']]), 'hash-a', now, now)
+    ins.run(postIds[1], owner, project.id, 'reddit', 'reddit:b', 'https://example.com/reddit/b', 'Support desk backlog after launch', 'Our support desk backlog doubled after launch week.', 'u/launch_ops', 'startups', now - 7_200_000, now - 60_000, now - 60_000, JSON.stringify([['support desk']]), 'hash-b', now, now)
+  })
+  await win.click('[data-nav="inbox"]')
+  await win.selectOption('[data-inbox-sort]', 'posted') // reload with the new rows
+  await win.selectOption('[data-inbox-sort]', 'fetched')
+  await until(async () => /of 2/.test(await win.textContent('[data-page-info]')), 10000)
+  const card = win.locator('[data-inbox-list] > *', { has: win.locator(`[data-post="${postIds[0]}"]`) })
+
+  // ---- Why this post? → a suggestion, with the explanation open ----
+  await card.locator('[data-ai-why]').click()
+  const whyPost = await card.locator('[data-panel="why-post"]').textContent({ timeout: 10000 }).catch(() => '')
+  const first = await card.locator('[data-reply]').inputValue()
+  const badges = await card.locator('[data-reply-panel]').textContent()
+  record('A2', '"Why this post?": the explanation opens, the drafted reply is in the editor', /inconsistent answers/.test(whyPost) && /Test reply/.test(first) && /Strong fit · 88/.test(badges) && /version 1 of 1/.test(badges) && /No mention/.test(badges), { whyPost: whyPost.slice(0, 80), first: first.slice(0, 40) })
+
+  await card.locator('[data-toggle="why-comment"]').click()
+  const whyComment = await card.locator('[data-panel="why-comment"]').textContent().catch(() => '')
+  record('A3', '"Why this comment?" explains the draft', /canned reply that answers the post/.test(whyComment), whyComment.slice(0, 80))
+
+  // ---- Regenerate with a chosen angle: a second version; versions can be browsed ----
+  await card.locator('[data-regen-angle]').selectOption('counterpoint')
+  await card.locator('[data-ai-regenerate]').click()
+  const second = await until(async () => { const v = await card.locator('[data-reply]').inputValue(); return v !== first && /Test version/.test(v) ? v : null }, 10000)
+  const v2 = await card.locator('[data-version]').textContent()
+  record('A4', 'Regenerate: a new version with the chosen angle, numbered 2 of 2', !!second && /counterpoint/.test(second) && /version 2 of 2/.test(v2) && /Counterpoint/.test(await card.locator('[data-reply-panel]').textContent()), { second: second?.slice(0, 50), v2 })
+
+  await card.locator('[data-version] button[title="Previous version"]').click()
+  const back = await until(async () => { const v = await card.locator('[data-reply]').inputValue(); return v === first ? v : null }, 5000)
+  const v1 = await card.locator('[data-version]').textContent()
+  await card.locator('[data-version] button[title="Next version"]').click()
+  const forward = await until(async () => (await card.locator('[data-reply]').inputValue()) === second, 5000)
+  record('A5', 'Versions: back to 1 of 2 shows the first draft, forward shows the second', !!back && /version 1 of 2/.test(v1) && !!forward, v1)
+
+  // ---- Edit, then Reply: refused (not connected), recorded with the suggestion and "edited" ----
+  await card.locator('[data-reply]').fill(`${second} We did this in a week.`)
+  const editedBadge = await card.locator('[data-reply-panel]').textContent()
+  await card.locator('[data-post-reply]').click()
+  const replyResult = await card.locator('[data-reply-result]').textContent({ timeout: 120000 }).catch(() => '')
+  const comment = await until(async () => withDb((d) => d.prepare('SELECT status, suggestion_id, edited, text FROM comments WHERE post_id = ?').get(postIds[0])), 10000)
+  const secondId = withDb((d) => d.prepare("SELECT id FROM ai_suggestions WHERE post_id = ? AND kind = 'regenerate'").get(postIds[0])?.id)
+  record('A6', 'Edited AI draft posted: refused while not connected; the comment keeps its suggestion and "edited"',
+    /Edited/.test(editedBadge) && !!replyResult && comment?.status === 'failed' && comment.suggestion_id === secondId && comment.edited === 1 && /in a week\.$/.test(comment.text), { replyResult, comment: comment && { ...comment, text: comment.text.slice(-20) } })
+
+  // ---- Suggest a reply with a promotion level ----
+  const card2 = win.locator('[data-inbox-list] > *', { has: win.locator(`[data-post="${postIds[1]}"]`) })
+  await card2.locator('[data-reply-panel] select').first().selectOption('none')
+  await card2.locator('[data-ai-suggest]').click()
+  const s2 = await until(async () => { const v = await card2.locator('[data-reply]').inputValue(); return /Test reply/.test(v) ? v : null }, 10000)
+  const stored = withDb((d) => d.prepare('SELECT kind, requested_promotion, promotion_type FROM ai_suggestions WHERE post_id = ?').all(postIds[1]))
+  record('A7', '"Suggest a reply" with "No mention": stored with what was asked for; "why" stays closed', !!s2 && stored.length === 1 && stored[0].requested_promotion === 'none'
+    && (await card2.locator('[data-panel="why-post"]').count()) === 0, stored)
+
+  // ---- stored: the inbox query brings back the latest version (the box keeps the hand edits) ----
+  const listed = await win.evaluate((projectId) => window.jsd.posts.query({ projectId, status: 'all' }), project.id)
+  const latest = listed.value?.items.find((p) => p.id === postIds[0])?.ai
+  record('A8', 'Suggestions are stored: the inbox gets the latest version, its number and the post explanation', latest?.comment === second && latest.version === 2 && latest.versions === 2 && /inconsistent answers/.test(latest.whyPost), latest && { version: latest.version, angle: latest.angle })
+
+  // ---- Compose → Draft with AI ----
+  await win.click('[data-nav="compose"]')
+  await win.locator('[data-ai-draft-toggle]:visible').click()
+  await win.locator('[data-ai-brief]:visible').fill('Why fixing the knowledge base comes before buying more support tools')
+  await win.locator('[data-ai-draft]:visible').click()
+  const linkedinText = await until(async () => { const v = await win.inputValue('[data-compose-text="linkedin"]'); return /Test draft/.test(v) ? v : null }, 10000)
+  const notes = await win.locator('[data-ai-draft-notes]:visible').textContent().catch(() => '')
+  record('A9', 'Compose (LinkedIn): Draft with AI fills the editor and lists the claims to check', !!linkedinText && /many teams/.test(notes), { notes: notes.slice(0, 90) })
+
+  await win.click('[data-option="reddit"]')
+  await win.locator('[data-ai-draft-toggle]:visible').click()
+  await win.locator('[data-ai-brief]:visible').fill('How small teams keep support backlogs down')
+  await win.locator('[data-ai-draft]:visible').click()
+  const redditDraft = await until(async () => { const t = await win.inputValue('[data-reddit-title]'); const b = await win.inputValue('[data-reddit-body]'); return t && /Test draft/.test(b) ? { t, b: b.slice(0, 30) } : null }, 10000)
+  record('A10', 'Compose (Reddit): Draft with AI fills the title and the text', !!redditDraft, redditDraft)
+
+  const drafts = withDb((d) => d.prepare("SELECT COUNT(*) AS n FROM ai_suggestions WHERE kind = 'post_draft'").get().n)
+  const usage = withDb((d) => d.prepare('SELECT kind, ok FROM ai_usage ORDER BY id').all())
+  record('A11', 'Every AI request is logged (usage), drafts are stored', drafts === 2 && usage.length === 5 && usage.every((u) => u.ok === 1), { drafts, usage: usage.map((u) => u.kind) })
+
+  // ---- Settings → AI ----
+  await win.click('[data-nav="settings"]')
+  const source = await win.textContent('[data-ai-source]')
+  await win.click('[data-ai-test]')
+  const tested = await win.textContent('[data-ai-message]', { timeout: 10000 }).catch(() => '')
+  const usageText = await win.textContent('[data-ai-settings]')
+  record('A12', 'Settings → AI (administrator): status, test, usage', /test mode/.test(source) && /Test mode/.test(tested) && /5\s*requests/.test(usageText), { source: source.slice(0, 60), tested })
+
+  // ---- the narrow window: the sidebar becomes an icon rail ----
+  const resize = (w) => app.evaluate(({ BrowserWindow }, w) => { const b = BrowserWindow.getAllWindows().find((x) => x.isVisible()); b.setSize(w, 800) }, w)
+  await resize(1000)
+  const narrow = await until(async () => { const b = await win.locator('[data-sidebar]').boundingBox(); return b && b.width < 100 ? b.width : null }, 5000)
+  const labelHidden = !(await win.locator('[data-nav="inbox"] span').first().isVisible())
+  await win.click('[data-nav="projects"]')
+  const navWorks = await win.locator('[data-project-name]').first().isVisible()
+  await resize(1280)
+  const wide = await until(async () => { const b = await win.locator('[data-sidebar]').boundingBox(); return b && b.width > 200 ? b.width : null }, 5000)
+  record('A13', 'Narrow window: icon rail with working navigation; wide again: full sidebar', !!narrow && labelHidden && navWorks && !!wide, { narrow, wide })
+
+  // ---- a member: sees the status, cannot change AI settings ----
+  await win.evaluate(() => window.jsd.users.create({ name: 'Max Member', email: 'max@example.com', password: 'member pass 1', role: 'member' }))
+  await win.click('[data-sign-out]')
+  await win.waitForSelector('[data-signin-form]', { timeout: 10000 })
+  await win.fill('[data-signin-form] [data-email]', 'max@example.com')
+  await win.fill('[data-signin-form] [data-password]', 'member pass 1')
+  await win.click('[data-signin-form] [data-submit]')
+  await win.waitForSelector('[data-user-name]', { timeout: 10000 })
+  const member = await win.evaluate(async () => ({
+    status: await window.jsd.ai.status(),
+    save: await window.jsd.ai.save({ model: 'claude-opus-5-5' }).then((r) => (r.ok ? 'allowed' : r.error), (e) => String(e.message)),
+  }))
+  await win.click('[data-nav="settings"]')
+  const memberCard = await win.textContent('[data-ai-settings]')
+  record('A14', 'Member: sees that AI is ready, no usage, no key or model controls; saving is refused', member.status.configured && !member.status.usage && member.save !== 'allowed'
+    && (await win.locator('[data-ai-key]').count()) === 0 && /Ready/.test(memberCard), { save: member.save })
+} finally {
+  await app.close().catch(() => {})
+}
+const failed = results.filter((r) => r.verdict === 'FAIL').length
+fs.writeFileSync(path.join(root, 'test', 'e2e-ai-results.json'), JSON.stringify({ at: new Date().toISOString(), results }, null, 2))
+console.log(`\n${results.length - failed}/${results.length} passed`)
+process.exit(failed ? 1 : 0)

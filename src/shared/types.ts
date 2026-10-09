@@ -1,0 +1,358 @@
+// Types shared by the main process, preload and the React UI.
+
+export const PLATFORMS = ['linkedin', 'reddit', 'x'] as const
+export type Platform = (typeof PLATFORMS)[number]
+export const PLATFORM_LABEL: Record<Platform, string> = { linkedin: 'LinkedIn', reddit: 'Reddit', x: 'X' }
+
+// ---- accounts ----
+export type ConnectionState = 'unknown' | 'checking' | 'connected' | 'disconnected' | 'blocked' | 'error'
+export interface AccountState {
+  platform: Platform
+  state: ConnectionState
+  checkedAt?: number
+  detail?: string
+  signingIn: boolean
+}
+export interface SignInEvent {
+  platform: Platform
+  phase: 'opened' | 'detected' | 'closed'
+  already?: boolean
+}
+
+// ---- jobs ----
+export type JobKind =
+  | 'status' | 'discover' | 'comment' | 'publish' | 'editPost' | 'deletePost'
+  | 'verifyRedditPost' | 'findRedditPost' | 'redditCounts' | 'healthCheck' | 'diagnostics'
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
+export const WRITE_KINDS: JobKind[] = ['comment', 'publish', 'editPost', 'deletePost']
+
+export interface JobError { message: string; code?: string; submissionPhase?: string }
+export interface Job<T = unknown> {
+  id: string
+  kind: JobKind
+  platform: Platform
+  label: string
+  args: Record<string, unknown>
+  status: JobStatus
+  background: boolean
+  createdAt: number
+  startedAt?: number
+  finishedAt?: number
+  result?: T
+  error?: JobError
+  userId?: string     // who started it (none: a background check by the app)
+  userName?: string   // filled in for administrators' Activity view
+  projectId?: string
+}
+export interface JobRequest {
+  kind: JobKind
+  platform: Platform
+  args?: Record<string, unknown>
+  label?: string
+  background?: boolean
+  projectId?: string
+}
+export type JobOutcome<T = unknown> =
+  | { ok: true; jobId: string; value: T }
+  | { ok: false; jobId: string; error: string; code?: string; submissionPhase?: string }
+
+// ---- search results ----
+export interface FoundPost {
+  platform: Platform
+  url: string
+  title: string
+  body: string
+  author: string
+  headline: string
+  community: string
+  postedAt: string
+  relativeTime: string
+  query: string
+}
+export interface DiscoverArgs {
+  queries: string[]
+  mustContain: string[]
+  limit: number
+  filters: { sort?: string; time?: string; datePosted?: string; order?: string }
+}
+
+// ---- Reddit posts (published by the user in Chrome) ----
+export type RedditPostStatus =
+  | 'draft_open'   // Chrome is open with the draft
+  | 'submitted'    // Reddit created it (ID known), being verified
+  | 'live'         // Reddit shows it, not removed
+  | 'removed'      // Reddit removed it (filters, moderators, ...)
+  | 'unconfirmed'  // no ID found yet: use "I've posted", paste the URL, or check again
+  | 'cancelled'
+export interface RedditDraft { subreddit: string; title: string; text: string; flair: string; projectId?: string; aiSuggestionId?: string }
+export interface RedditPost extends RedditDraft {
+  userId?: string
+  id: string
+  status: RedditPostStatus
+  createdAt: number
+  openedAt: number
+  thingId?: string
+  url?: string
+  author?: string
+  removedBy?: string
+  checkedAt?: number
+  checks: number
+  note?: string
+  prefilled?: boolean
+}
+
+// ---- system ----
+// Appearance: follow macOS, or always light / dark.
+export type ThemeSource = 'system' | 'light' | 'dark'
+export const THEMES: ThemeSource[] = ['system', 'light', 'dark']
+export interface SystemInfo {
+  version: string
+  electron: string
+  chrome: { found: boolean; path?: string }
+  dataDir: string
+}
+export interface LogLine { at: number; level: 'log' | 'warn' | 'error'; text: string }
+export type Result<T = undefined> = { ok: true; value: T } | { ok: false; error: string; code?: string }
+
+// ---- application users ----
+export type Role = 'admin' | 'member'
+export interface PublicUser {
+  id: string
+  email: string
+  name: string
+  role: Role
+  active: boolean
+  accountType: 'individual' | 'organization'
+  authProvider: 'local' | 'central'
+  createdAt: number
+  lastLoginAt?: number
+}
+export interface AuthState { needsSetup: boolean; user: PublicUser | null }
+export interface NewUserInput { name: string; email: string; password: string; role: Role }
+export interface ActivityEntry {
+  id: number; userId?: string; userName?: string; projectId?: string; action: string
+  entityType?: string; entityId?: string; platform?: Platform; status: 'success' | 'failure'; detail?: string; createdAt: number
+}
+
+// ---- projects ----
+export type MatchingMode = 'strict' | 'high_recall'
+export interface PlatformFilters { sort?: string; time?: string; datePosted?: string; order?: string; limit?: number }
+export interface ProjectPlatform {
+  platform: Platform
+  enabled: boolean
+  searchQueries: string[]
+  requiredKeywordGroups: string[][]   // added to the project's groups
+  excludeKeywords: string[]           // added to the project's exclusions
+  filters: PlatformFilters
+}
+export interface ProjectInput {
+  name: string
+  description: string
+  context: string
+  brandRules: string
+  matchingMode: MatchingMode
+  requiredKeywordGroups: string[][]
+  excludeKeywords: string[]
+  autoGenerate: boolean
+  platforms: Record<Platform, ProjectPlatform>
+}
+export interface Project extends ProjectInput {
+  id: string
+  userId: string
+  ownerName?: string
+  createdAt: number
+  updatedAt: number
+  stats: { posts: number; newPosts: number; comments: number; lastDiscoveryAt?: number }
+}
+
+// ---- discovered posts (the inbox) ----
+export type PostStatus = 'new' | 'commented' | 'dismissed'
+export interface EngagementCounts { likes: number | null; comments: number | null; shares: number | null; views: number | null }
+export interface DiscoveredPost {
+  id: string
+  projectId: string
+  platform: Platform
+  url: string
+  title: string
+  body: string
+  author: string
+  authorHeadline: string
+  community: string
+  postedAt?: number
+  postedAtApprox: boolean
+  relativeTime: string
+  firstSeenAt: number
+  fetchedAt: number
+  counts: EngagementCounts            // null = unknown, never shown as 0
+  discoveryQuery: string
+  keywordMatches: string[][]          // matched keywords, per keyword group
+  status: PostStatus
+  myComments: { text: string; status: 'posted' | 'failed'; at: number; edited?: boolean }[]
+  ai?: ReplySuggestion                // the latest AI suggestion, if any
+}
+export type PostSort = 'fetched' | 'posted' | 'engagement' | 'fit'
+// AI filter of the inbox: has a draft or not, by fit (latest analysis), or drafts that mention the project.
+export type PostAiFilter = 'any' | 'drafted' | 'not_drafted' | 'strong' | 'moderate_up' | 'weak' | 'mentions'
+export interface PostQuery {
+  projectId: string
+  platforms?: Platform[]
+  status?: PostStatus | 'all'
+  from?: number          // fetched_at range (ms)
+  to?: number
+  search?: string
+  ai?: PostAiFilter
+  sort?: PostSort
+  page?: number          // 1-based
+  pageSize?: number
+}
+export interface PostPage {
+  items: DiscoveredPost[]
+  total: number
+  page: number
+  pageSize: number
+  byPlatform: Record<Platform, number>
+  byStatus: Record<PostStatus, number>
+}
+export interface DiscoveryResult {
+  platform: Platform
+  ok: boolean
+  found: number
+  added: number
+  updated: number
+  duplicates: number
+  error?: string
+  code?: string
+}
+
+// ---- AI ----
+export type PromotionType = 'promotional' | 'subtle_promotion' | 'non_promotional'
+export type PromotionRequest = 'auto' | 'none' | 'subtle' | 'promotional'
+export type Angle = 'answer' | 'experience' | 'practical_tip' | 'counterpoint' | 'question'
+export const ANGLES: Angle[] = ['answer', 'experience', 'practical_tip', 'counterpoint', 'question']
+export const ANGLE_LABEL: Record<Angle, string> = { answer: 'Direct answer', experience: 'Own experience', practical_tip: 'Practical tip', counterpoint: 'Counterpoint', question: 'A real question' }
+export type FitStrength = 'strong' | 'moderate' | 'weak'
+export interface ReplySuggestion {
+  id: string
+  kind: 'analysis' | 'regenerate'
+  createdAt: number
+  model: string
+  summary: string          // from the analysis ("what the post says")
+  whyPost: string          // "Why this post?"
+  fitStrength: FitStrength
+  relevanceScore: number
+  respondingTo: string     // the detail of the post the reply answers
+  comment: string          // the suggested reply (editable before posting)
+  whyComment: string       // "Why this comment?"
+  watchOut: string
+  promotionType: PromotionType
+  requestedPromotion: PromotionRequest
+  productFit: 'direct' | 'adjacent' | 'none'
+  angle: Angle
+  version: number          // 1 = first suggestion
+  versions: number
+}
+export interface RegenerateOptions { promotion?: PromotionRequest; angle?: Angle | 'auto' }
+export interface PostDraftRequest {
+  projectId?: string
+  platform: Platform
+  brief: string
+  keyPoints?: string
+  link?: string
+  promotion: PromotionRequest
+  length: 'short' | 'medium' | 'long'
+}
+export interface PostDraft { id: string; platform: Platform; title: string; body: string; why: string; claimsToCheck: string[]; promotionType: PromotionType }
+export interface AiUsageWindow { calls: number; failures: number; inputTokens: number; outputTokens: number; cacheReadTokens: number }
+export interface AiStatus {
+  configured: boolean
+  source: 'settings' | 'env' | 'test' | 'none'   // where the key comes from
+  model: string
+  keyHint?: string                               // last 4 characters of a stored key
+  usage?: { day: AiUsageWindow; month: AiUsageWindow }
+}
+export const AI_MODELS: { id: string; label: string }[] = [
+  { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5' },
+]
+
+// ---- reports and dashboard ----
+// A report lists what happened in a date range, by when it happened (not by
+// when the post was found): comments, posts, edits and deletions.
+export type ReportAction = 'comment' | 'post' | 'post_edited' | 'post_deleted'
+export interface ReportQuery {
+  from: number            // ms, inclusive
+  to: number              // ms, exclusive
+  projectId?: string      // every project when empty
+  platforms?: Platform[]  // every platform when empty
+  userId?: string         // administrators: one person (members always see only their own)
+}
+export interface ReportRow {
+  id: string
+  action: ReportAction
+  at: number                      // when it happened
+  platform: Platform
+  projectId: string | null
+  projectName: string
+  userId: string | null
+  userName: string
+  status: string                  // posted, failed, published, deleted, live, removed, unconfirmed, submitted, edited
+  ok: boolean
+  url: string                     // the post replied to, or the post created
+  // the post replied to (comments)
+  replyTo: { title: string; text: string; author: string; community: string; postedAt: number | null; postedAtApprox: boolean; foundAt: number | null } | null
+  // AI
+  aiSummary: string
+  whyPost: string
+  whyComment: string              // or why the AI wrote a post draft that way
+  aiDraft: string                 // the AI text it started from ('' when written by hand)
+  promotionType: string           // of the AI draft
+  edited: boolean | null          // null: not from an AI draft
+  // what was posted
+  title: string                   // Reddit post title
+  text: string
+  community: string               // subreddit of a Reddit post
+  checkedAt: number | null        // Reddit: last check of the post
+  error: string
+}
+export interface ReportCounts {
+  comments: number                // posted
+  commentsFailed: number
+  posts: number                   // published (LinkedIn, X; Reddit live, submitted)
+  postsRemoved: number            // Reddit removed it
+  postsUnconfirmed: number        // Reddit: not confirmed yet
+  postsFailed: number
+  edits: number
+  deletes: number
+  fromAi: number                  // comments and posts that started as an AI draft
+  aiEdited: number                // of those, changed before posting
+  found: number                   // posts discovered
+  aiRequests: number              // AI suggestions and drafts made
+}
+export interface ReportGroup { key: string; label: string; counts: ReportCounts }
+export interface Report {
+  query: ReportQuery
+  generatedAt: number
+  generatedBy: string
+  scope: string                   // e.g. "All projects · all platforms · everyone"
+  totals: ReportCounts
+  byPlatform: ReportGroup[]
+  byProject: ReportGroup[]
+  byUser: ReportGroup[]
+  byDay: ReportGroup[]            // key YYYY-MM-DD (this Mac's time zone)
+  rows: ReportRow[]               // newest first
+  truncated: boolean              // more than the row limit; counts are still complete
+}
+export type ReportFormat = 'csv' | 'pdf'
+export interface DashboardData {
+  generatedAt: number
+  projectId: string | null        // null: every project
+  last7: ReportCounts
+  last30: ReportCounts
+  previous7: ReportCounts         // the 7 days before last7, for the trend
+  days: ReportGroup[]             // the last 30 days, oldest first
+  byPlatform: ReportGroup[]       // last 30 days
+  byProject: ReportGroup[]        // last 30 days
+  recent: ReportRow[]             // latest actions
+  waiting: { newPosts: number; withDraft: number }
+}
