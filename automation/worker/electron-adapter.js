@@ -51,6 +51,8 @@ module.exports = function electronBrowser(playwright, platform) {
   }));
   const serial = (p) => (p instanceof RegExp ? { re: p.source, flags: p.flags } : p);
 
+  // When on, new pages open in a visible window instead of a hidden one.
+  let showWindows = false;
   const contexts = new Set();
   function makeContext() {
     const mine = new Set();
@@ -59,7 +61,7 @@ module.exports = function electronBrowser(playwright, platform) {
       async newPage() {
         const pw = (await connection()).contexts()[0];
         const token = `jgwin-${platform}-${crypto.randomUUID()}`;
-        await call('open', { token });
+        await call('open', { token, show: showWindows });
         let page = null;
         for (let i = 0; i < 100 && !page; i += 1) {
           page = pw.pages().find((p) => p.url().includes(token)) || null;
@@ -107,5 +109,8 @@ module.exports = function electronBrowser(playwright, platform) {
     async close() { for (const c of [...contexts]) await c.close().catch(() => {}); },
     version: () => (cdp ? cdp.version() : ''),
   };
-  return { browser, cookies: () => call('cookies', { urls: null }), closeAll: () => browser.close() };
+  return {
+    browser, cookies: () => call('cookies', { urls: null }), closeAll: () => browser.close(),
+    setShowWindows: (on) => { showWindows = !!on; },
+  };
 };

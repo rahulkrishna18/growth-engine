@@ -5,13 +5,13 @@ Copied from `~/Documents/growth-engine-poc` at commit `3acec92` (tag
 
 | File here | POC file | Change |
 |---|---|---|
-| `vendor/browser.js` | `automation/browser.js` | one addition: `extractXArticles` also returns `counts` (replies, reposts, likes, views) read from the post's button labels. Nothing else changed. Tested in `test/unit/x-counts.test.ts`. |
+| `vendor/browser.js` | `automation/browser.js` | `extractXArticles` also returns `counts` (replies, reposts, likes, views) read from the post's button labels (tested in `test/unit/x-counts.test.ts`). LinkedIn search reads each card's permalink from the page data (`linkedInPermalinksFromPayload`, tested in `test/unit/linkedin-permalinks.test.ts`; the search responses are collected while they stream in, through a CDP session of its own) and opens a card's menu for Copy link only when that fails; each card is read once across scroll passes, and LinkedIn uses eight passes (stopping after two empty ones) instead of four. |
 | `vendor/relevance.js` | `automation/relevance.js` | none (identical) |
-| `worker/electron-adapter.js` | `src/electron-adapter.js` | none (identical) |
-| `electron/electron-mode.js` | `src/electron-mode.js` | none (identical) |
+| `worker/electron-adapter.js` | `src/electron-adapter.js` | `setShowWindows(on)`: new pages open in a visible window (LinkedIn discovery) |
+| `electron/electron-mode.js` | `src/electron-mode.js` | `open` takes `show`: the window is shown in front without taking focus. The sign-in window closes by itself 1.5 s after a new sign-in is confirmed (it stays open when it was opened while already signed in). |
 | `worker/index.js` | `src/worker.js` | Electron-only parts moved here: console forwarding, the Electron launch patch, context tracking, message loop. Hidden, Headless, Visible and Chrome-profile code removed. Added a transport shim for Electron's `utilityProcess`. |
 | `worker/reddit-session.js` | `src/worker.js` | `redditOnPage`, `redditStatus`, `requireSession`, unchanged logic |
-| `worker/commands.js` | `src/worker.js` | `status`, `discover`, `comment`, `publish` (LinkedIn, X), `editPost`, `deletePost`, `findRedditPost`, `feasibility` (health check), `diagnostics`, with their helpers. New: `verifyRedditPost` (status of a Reddit post by its ID), `redditCounts` (upvotes, comments and posting time by ID), and an optional `keywords` argument on `discover` (a project's keyword groups, exclusions and matching mode; without it, discovery behaves as before). Results also carry X `counts`. |
+| `worker/commands.js` | `src/worker.js` | `status`, `discover`, `comment`, `publish` (LinkedIn, X), `editPost`, `deletePost`, `findRedditPost`, `feasibility` (health check), `diagnostics`, with their helpers. New: `verifyRedditPost` (status of a Reddit post by its ID), `redditCounts` (upvotes, comments and posting time by ID), and an optional `keywords` argument on `discover` (a project's keyword groups, exclusions and matching mode; without it, discovery behaves as before). Results also carry X `counts`. LinkedIn discovery runs in a visible window while `SHOW_LINKEDIN_DISCOVERY` is on. |
 
 `browser.js` was originally copied from `growth-engine-server/server/social/`
 at commit `0449f17` (see the POC's `automation/SOURCE.md`), with one change:

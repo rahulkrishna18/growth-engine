@@ -93,6 +93,26 @@ export async function setupAdmin(input: { name: string; email: string; password:
   return startSession(id, !!input.remember)
 }
 
+// ---- sign up: anyone can create an account on this Mac ----
+// The first account is the administrator (setupAdmin); later ones are members,
+// signed in straight away. Accounts exist only in this Mac's database.
+export async function signUp(input: { name: string; email: string; password: string; remember?: boolean }): Promise<Result<AuthState>> {
+  if (countUsers(db()) === 0) return setupAdmin(input)
+  const problem = nameProblem(input.name) || emailProblem(input.email) || passwordProblem(input.password)
+  if (problem) return { ok: false, error: problem }
+  if (findUserByEmail(db(), input.email)) return { ok: false, error: 'An account with this email already exists on this Mac. Sign in instead.' }
+  const hash = await hashPassword(input.password)
+  const id = randomUUID()
+  try {
+    insertUser(db(), { id, email: input.email, name: input.name, passwordHash: hash, role: 'member' })
+  } catch {
+    return { ok: false, error: 'An account with this email already exists on this Mac. Sign in instead.' }
+  }
+  logActivity(db(), { userId: id, userName: input.name.trim(), action: 'sign_up', entityType: 'user', entityId: id, detail: 'Created their own member account.' })
+  log(`[auth] member signed up: ${normalizeEmail(input.email)}`)
+  return startSession(id, !!input.remember)
+}
+
 // ---- sign in / out ----
 export async function signIn(input: { email: string; password: string; remember?: boolean }): Promise<Result<AuthState>> {
   const email = normalizeEmail(input.email)

@@ -6,6 +6,10 @@ const redditSession = require('./reddit-session');
 
 const { fail, LABEL } = redditSession;
 const statePath = process.env.SOCIAL_SESSION_STATE;
+// For testing: LinkedIn discovery runs in a visible window so the search,
+// scrolling and reading can be watched. Set to false to hide it again (as
+// Reddit, X and LinkedIn commenting are).
+const SHOW_LINKEDIN_DISCOVERY = true;
 
 module.exports = function commandsFor({ platform, electron }) {
   const { redditStatus, requireSession } = redditSession({ social, statePath });
@@ -77,7 +81,10 @@ module.exports = function commandsFor({ platform, electron }) {
       const started = Date.now();
       let posts = [];
       if (platform === 'linkedin') {
-        posts = await social.linkedInSearchMany(list, product, { datePosted: filters.datePosted || '' });
+        electron.setShowWindows(SHOW_LINKEDIN_DISCOVERY);
+        try {
+          posts = await social.linkedInSearchMany(list, product, { datePosted: filters.datePosted || '' });
+        } finally { electron.setShowWindows(false); }
       } else {
         for (const query of list) {
           const found = platform === 'reddit'

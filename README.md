@@ -24,10 +24,13 @@ npm start          # build once and run (production bundle)
 
 ## Use
 
-**Signing in to the app.** The first start asks for an administrator (name,
-email, password); searches, comments and posts made before that are assigned
-to them. Afterwards everyone signs in with email and password; "Keep me signed
-in on this Mac" keeps the session for 30 days (encrypted with the Keychain).
+**Signing in to the app.** The start screen has **Sign in** and **Sign up**
+tabs. The first account made on a Mac is the administrator (searches, comments
+and posts made before that are assigned to them); anyone who signs up after
+that gets a member account and is signed in straight away. Accounts exist only
+in that Mac's database, so an account from another Mac does not work there.
+"Keep me signed in on this Mac" keeps the session for 30 days (encrypted with
+the Keychain).
 Members see their own projects and activity; administrators see everyone's and
 manage people under **Users** (add, change role, switch off, set a new
 password; people are switched off, never deleted). Social accounts are shared
@@ -224,8 +227,8 @@ src/
   renderer/        React UI (Tailwind)
   shared/          types and IPC contract
 automation/        reused POC JavaScript, unbundled (see automation/SOURCE.md)
-  vendor/browser.js, relevance.js   Growth Engine Playwright code, unchanged
-  electron/electron-mode.js         sessions, hidden windows, sign-in, unchanged
+  vendor/browser.js, relevance.js   Growth Engine Playwright code (changes in SOURCE.md)
+  electron/electron-mode.js         sessions, hidden windows, sign-in
   worker/                           the POC worker, Electron mode only
 ```
 
@@ -236,6 +239,12 @@ automation/        reused POC JavaScript, unbundled (see automation/SOURCE.md)
   `navigator.webdriver = true`. Nothing hides that, and the user agent is
   Electron's default. If a site filters automated actions (as Reddit does with
   new posts), the flow gets a user step instead.
+- **LinkedIn discovery:** each result card's link is read from the search
+  page's own data (the permalink LinkedIn's Send action carries), so no
+  card's menu is opened; a card without an unambiguous link there falls back
+  to Copy link. For testing it runs in a visible window
+  (`SHOW_LINKEDIN_DISCOVERY` in `automation/worker/commands.js`); Reddit, X
+  and commenting stay hidden.
 - **Sessions:** one persistent Electron partition per platform
   (`persist:jg-<platform>`), in the app and in the host. Sign-in happens in
   the app; the cookies are then handed to the host, and copied back before

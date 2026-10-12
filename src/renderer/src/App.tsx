@@ -8,7 +8,7 @@ import { cx, PlatformMark } from './components/ui'
 import { useStore } from './lib/store'
 import { Accounts } from './screens/Accounts'
 import { Activity } from './screens/Activity'
-import { SetupScreen, SignInScreen } from './screens/AuthScreens'
+import { AuthScreen } from './screens/AuthScreens'
 import { Compose } from './screens/Compose'
 import { Dashboard } from './screens/Dashboard'
 import { Discover } from './screens/Discover'
@@ -23,8 +23,7 @@ export type Screen = 'dashboard' | 'inbox' | 'projects' | 'compose' | 'search' |
 export function App() {
   const { auth } = useStore()
   if (!auth) return <div className="h-full" />
-  if (auth.needsSetup) return <SetupScreen />
-  if (!auth.user) return <SignInScreen />
+  if (!auth.user) return <AuthScreen key={auth.needsSetup ? 'first-run' : 'accounts'} firstRun={auth.needsSetup} />
   return <Shell />
 }
 

@@ -124,6 +124,22 @@ try {
   const latest = listed.value?.items.find((p) => p.id === postIds[0])?.ai
   record('A8', 'Suggestions are stored: the inbox gets the latest version, its number and the post explanation', latest?.comment === second && latest.version === 2 && latest.versions === 2 && /inconsistent answers/.test(latest.whyPost), latest && { version: latest.version, angle: latest.angle })
 
+  // ---- After a reply is posted: the composer closes (no second click posts the same draft) ----
+  const postedText = s2.trim()
+  withDb((d) => d.prepare(`INSERT INTO comments (id, user_id, project_id, post_id, platform, post_url, text, status, created_at, posted_at)
+    VALUES (?, ?, ?, ?, 'reddit', 'https://example.com/reddit/b', ?, 'posted', ?, ?)`).run(randomUUID(), owner, project.id, postIds[1], postedText, Date.now(), Date.now()))
+  await win.selectOption('[data-inbox-sort]', 'posted') // reload with the posted reply
+  await win.selectOption('[data-inbox-sort]', 'fetched')
+  const closed = await card2.locator('[data-replied]').waitFor({ timeout: 10000 }).then(() => true).catch(() => false)
+  const noReplyButton = (await card2.locator('[data-post-reply]').count()) === 0
+  await card2.locator('[data-write-another]').click()
+  const emptyBox = await card2.locator('[data-reply]').inputValue().catch(() => 'missing')
+  await card2.locator('[data-reply]').fill(postedText)
+  await card2.locator('[data-post-reply]').click()
+  const dup = await card2.locator('[data-reply-result]').textContent({ timeout: 10000 }).catch(() => '')
+  record('A8b', 'Posted reply: composer closed, "Write another reply" opens an empty box, the same text is refused',
+    closed && noReplyButton && emptyBox === '' && /already posted/.test(dup), { closed, noReplyButton, emptyBox, dup })
+
   // ---- Compose → Draft with AI ----
   await win.click('[data-nav="compose"]')
   await win.locator('[data-ai-draft-toggle]:visible').click()

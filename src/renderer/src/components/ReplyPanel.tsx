@@ -2,7 +2,7 @@
 // "Why this comment?", versions and new versions) or a reply written by
 // hand. Whatever is posted is the text in the box, after a confirmation.
 import { useEffect, useState } from 'react'
-import { Ban, ChevronDown, ChevronLeft, ChevronRight, Lightbulb, RefreshCw, RotateCcw, Send, Sparkles, TriangleAlert } from 'lucide-react'
+import { Ban, ChevronDown, ChevronLeft, ChevronRight, Lightbulb, MessageSquarePlus, RefreshCw, RotateCcw, Send, Sparkles, TriangleAlert } from 'lucide-react'
 import {
   ANGLES, ANGLE_LABEL, PLATFORM_LABEL, type Angle, type DiscoveredPost, type Platform, type PromotionRequest, type ReplySuggestion,
 } from '@shared/types'
@@ -30,12 +30,29 @@ function Disclosure({ title, badge, open, onToggle, children, testId }: { title:
   )
 }
 
+function WhyPost({ s, open, onToggle }: { s: ReplySuggestion; open: boolean; onToggle(): void }) {
+  return (
+    <Disclosure title="Why this post?" testId="why-post" open={open} onToggle={onToggle}
+      badge={<Badge tone={FIT_TONE[s.fitStrength]} icon={false}>{s.fitStrength === 'strong' ? 'Strong fit' : s.fitStrength === 'moderate' ? 'Moderate fit' : 'Weak fit'} · {s.relevanceScore}</Badge>}>
+      <p>{s.whyPost}</p>
+      {s.respondingTo && <p className="mt-1.5 italic">Responding to: “{s.respondingTo}”</p>}
+      {s.summary && <p className="mt-1.5 text-zinc-500">In short: {s.summary}</p>}
+    </Disclosure>
+  )
+}
+
 export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(status: DiscoveredPost['status']): void }) {
   const { ai, auth } = useStore()
   const aiReady = !!ai?.configured
-  const [shown, setShown] = useState<ReplySuggestion | null>(post.ai || null)   // the version in the box
+  // Once a reply is posted the composer closes, so the same draft is not
+  // posted twice; "Write another reply" opens an empty one. Drafts made
+  // before the last posted reply are not put back in the box.
+  const lastPostedAt = Math.max(0, ...post.myComments.filter((c) => c.status === 'posted').map((c) => c.at))
+  const freshAi = post.ai && post.ai.createdAt > lastPostedAt ? post.ai : null
+  const [composing, setComposing] = useState(!lastPostedAt)
+  const [shown, setShown] = useState<ReplySuggestion | null>(freshAi)   // the version in the box
   const [versions, setVersions] = useState<ReplySuggestion[] | null>(null)
-  const [text, setText] = useState(post.ai?.comment || '')
+  const [text, setText] = useState(freshAi?.comment || '')
   const [busy, setBusy] = useState<'' | 'suggest' | 'regenerate' | 'post'>('')
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
@@ -46,8 +63,11 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
 
   // A newer suggestion arrived (here or from automatic suggestions): show it.
   useEffect(() => {
-    if (post.ai && post.ai.id !== shown?.id && (!shown || post.ai.createdAt > shown.createdAt)) { setShown(post.ai); setText(post.ai.comment); setVersions(null) }
+    if (freshAi && freshAi.id !== shown?.id && (!shown || freshAi.createdAt > shown.createdAt)) { setShown(freshAi); setText(freshAi.comment); setVersions(null) }
   }, [post.ai]) // eslint-disable-line react-hooks/exhaustive-deps
+  // A reply was posted (here, or found on the next reload): close the composer.
+  useEffect(() => { if (lastPostedAt) setComposing(false) }, [lastPostedAt])
+  const writeAnother = (): void => { setComposing(true); setShown(null); setText(''); setVersions(null); setResult(null); setError('') }
 
   const show = (s: ReplySuggestion): void => { setShown(s); setText(s.comment); setPromotion(s.requestedPromotion) }
   const suggest = async (openWhy: boolean) => {
@@ -71,11 +91,15 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
   }
   const reply = async () => {
     const comment = text.trim()
+    const same = (a: string): string => a.replace(/\s+/g, ' ').trim()
+    if (comment && post.myComments.some((c) => c.status === 'posted' && same(c.text) === same(comment))) {
+      setResult({ tone: 'bad', text: 'You already posted this reply on this post.' }); return
+    }
     if (!comment || !await window.jsd.system.confirm(`Post this reply publicly on ${PLATFORM_LABEL[post.platform]} from your account?`, comment)) return
     setBusy('post'); setResult(null)
     const r = await window.jsd.posts.comment(post.id, comment, shown?.id)
     setBusy('')
-    if (r.ok) setResult({ tone: 'ok', text: r.value.verified ? 'Posted and verified.' : 'Posted.' })
+    if (r.ok) { setResult({ tone: 'ok', text: r.value.verified ? 'Posted and verified.' : 'Posted.' }); setText(''); setComposing(false) }
     else setResult({ tone: 'bad', text: outcomeError(r) })
   }
 
@@ -99,6 +123,15 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
         </ul>
       )}
 
+      {!composing ? (
+        <div className="grid gap-2" data-replied>
+          {post.ai && <WhyPost s={post.ai} open={whyPostOpen} onToggle={() => setWhyPostOpen(!whyPostOpen)} />}
+          <div className="flex flex-wrap items-center gap-3">
+            <Button variant="secondary" icon={<MessageSquarePlus className="size-4" />} onClick={writeAnother} data-write-another>Write another reply</Button>
+            {result && <span className={result.tone === 'ok' ? 'text-[12px] text-emerald-600 dark:text-emerald-400' : 'text-[12px] text-red-600 dark:text-red-400'} data-reply-result>{result.text}</span>}
+          </div>
+        </div>
+      ) : (<>
       {!shown ? (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Button icon={<Sparkles className="size-4" />} busy={busy === 'suggest'} disabled={!aiReady || !!busy} title={aiReady ? 'Draft a reply you can edit' : notReady} onClick={() => suggest(false)} data-ai-suggest>Suggest a reply</Button>
@@ -110,12 +143,7 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
         </div>
       ) : (
         <div className="mb-3 grid gap-2">
-          <Disclosure title="Why this post?" testId="why-post" open={whyPostOpen} onToggle={() => setWhyPostOpen(!whyPostOpen)}
-            badge={<Badge tone={FIT_TONE[shown.fitStrength]} icon={false}>{shown.fitStrength === 'strong' ? 'Strong fit' : shown.fitStrength === 'moderate' ? 'Moderate fit' : 'Weak fit'} · {shown.relevanceScore}</Badge>}>
-            <p>{shown.whyPost}</p>
-            {shown.respondingTo && <p className="mt-1.5 italic">Responding to: “{shown.respondingTo}”</p>}
-            {shown.summary && <p className="mt-1.5 text-zinc-500">In short: {shown.summary}</p>}
-          </Disclosure>
+          <WhyPost s={shown} open={whyPostOpen} onToggle={() => setWhyPostOpen(!whyPostOpen)} />
           <div className="flex flex-wrap items-center gap-2 pt-1 text-[12px] text-zinc-500">
             <span className="inline-flex items-center gap-1 font-medium text-indigo-600 dark:text-indigo-400"><Sparkles className="size-3.5" />AI draft</span>
             <span className="inline-flex items-center gap-0.5" data-version>
@@ -166,6 +194,7 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
           </div>
         </div>
       )}
+      </>)}
     </div>
   )
 }

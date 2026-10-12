@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { LogIn, ShieldCheck } from 'lucide-react'
+import { LogIn, ShieldCheck, UserPlus } from 'lucide-react'
 import { Button, Field, Input, Notice } from '../components/ui'
 import { ThemeCycleButton } from '../components/ThemeControl'
 import { useStore } from '../lib/store'
@@ -28,7 +28,27 @@ function Remember({ checked, onChange }: { checked: boolean; onChange(v: boolean
   )
 }
 
-export function SetupScreen() {
+type Tab = 'signin' | 'signup'
+
+// Sign in and Sign up, always both. On a Mac with no accounts yet it opens on
+// Sign up, and the first account becomes the administrator.
+export function AuthScreen({ firstRun }: { firstRun: boolean }) {
+  const [tab, setTab] = useState<Tab>(firstRun ? 'signup' : 'signin')
+  const tabClass = (t: Tab): string => `flex-1 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors ${tab === t
+    ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-700 dark:text-zinc-100'
+    : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`
+  return (
+    <AuthFrame title="Growth Engine" subtitle={tab === 'signin' ? 'Sign in to continue.' : firstRun ? 'Create the first account on this Mac.' : 'Create your account.'}>
+      <div className="mb-5 flex gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-800" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'signin'} className={tabClass('signin')} onClick={() => setTab('signin')} data-tab-signin>Sign in</button>
+        <button type="button" role="tab" aria-selected={tab === 'signup'} className={tabClass('signup')} onClick={() => setTab('signup')} data-tab-signup>Sign up</button>
+      </div>
+      {tab === 'signin' ? <SignInForm firstRun={firstRun} onSignUp={() => setTab('signup')} /> : <SignUpForm firstRun={firstRun} />}
+    </AuthFrame>
+  )
+}
+
+function SignUpForm({ firstRun }: { firstRun: boolean }) {
   const { setAuth } = useStore()
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
@@ -41,27 +61,32 @@ export function SetupScreen() {
     e.preventDefault()
     if (password !== repeat) { setError('The two passwords are different.'); return }
     setBusy(true); setError('')
-    const r = await window.jsd.auth.setup({ name, email, password, remember })
+    const r = await window.jsd.auth.signUp({ name, email, password, remember })
     setBusy(false)
     if (r.ok) setAuth(r.value); else setError(r.error)
   }
   return (
-    <AuthFrame title="Set up Growth Engine" subtitle="Create the administrator account. You can add other people afterwards.">
-      <form onSubmit={submit} className="grid gap-4" data-setup-form>
-        <Field label="Your name"><Input value={name} onChange={(e) => setName(e.target.value)} autoFocus required data-name /></Field>
-        <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required data-email /></Field>
-        <Field label="Password" hint="at least 8 characters"><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required data-password /></Field>
-        <Field label="Repeat password"><Input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} required data-password-repeat /></Field>
-        <Remember checked={remember} onChange={setRemember} />
-        {error && <Notice tone="bad">{error}</Notice>}
-        <Button type="submit" busy={busy} icon={<ShieldCheck className="size-4" />} data-submit>Create administrator</Button>
-        <p className="text-[12px] text-zinc-500">Searches, comments and posts made before this are kept and assigned to you.</p>
-      </form>
-    </AuthFrame>
+    // data-setup-form: the first-run form, as the end-to-end tests know it.
+    <form onSubmit={submit} className="grid gap-4" data-signup-form {...(firstRun ? { 'data-setup-form': '' } : {})}>
+      <Field label="Your name"><Input value={name} onChange={(e) => setName(e.target.value)} autoFocus required data-name /></Field>
+      <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required data-email /></Field>
+      <Field label="Password" hint="at least 8 characters"><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required data-password /></Field>
+      <Field label="Repeat password"><Input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} required data-password-repeat /></Field>
+      <Remember checked={remember} onChange={setRemember} />
+      {error && <div data-signup-error><Notice tone="bad">{error}</Notice></div>}
+      <Button type="submit" busy={busy} icon={firstRun ? <ShieldCheck className="size-4" /> : <UserPlus className="size-4" />} data-submit>
+        {firstRun ? 'Create administrator account' : 'Create account'}
+      </Button>
+      <p className="text-[12px] text-zinc-500">
+        {firstRun
+          ? 'You are the first person on this Mac, so you become the administrator. Searches, comments and posts made before this are assigned to you.'
+          : 'New accounts are members. An administrator can change roles in Users.'}
+      </p>
+    </form>
   )
 }
 
-export function SignInScreen() {
+function SignInForm({ firstRun, onSignUp }: { firstRun: boolean; onSignUp(): void }) {
   const { setAuth } = useStore()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -76,15 +101,22 @@ export function SignInScreen() {
     if (r.ok) setAuth(r.value); else { setError(r.error); setPassword('') }
   }
   return (
-    <AuthFrame title="Sign in" subtitle="Growth Engine">
-      <form onSubmit={submit} className="grid gap-4" data-signin-form>
-        <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required data-email /></Field>
-        <Field label="Password"><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required data-password /></Field>
-        <Remember checked={remember} onChange={setRemember} />
-        {error && <div data-signin-error><Notice tone="bad">{error}</Notice></div>}
-        <Button type="submit" busy={busy} icon={<LogIn className="size-4" />} data-submit>Sign in</Button>
-        <p className="text-[12px] text-zinc-500">Forgot your password? An administrator can set a new one in Users.</p>
-      </form>
-    </AuthFrame>
+    <form onSubmit={submit} className="grid gap-4" data-signin-form>
+      {firstRun && (
+        <Notice tone="warn">
+          No accounts on this Mac yet. Accounts are kept on each Mac, so an account from another Mac does not work here.{' '}
+          <button type="button" className="font-medium underline" onClick={onSignUp}>Sign up</button> first.
+        </Notice>
+      )}
+      <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required data-email /></Field>
+      <Field label="Password"><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required data-password /></Field>
+      <Remember checked={remember} onChange={setRemember} />
+      {error && <div data-signin-error><Notice tone="bad">{error}</Notice></div>}
+      <Button type="submit" busy={busy} icon={<LogIn className="size-4" />} data-submit>Sign in</Button>
+      <p className="text-[12px] text-zinc-500">
+        Forgot your password? An administrator can set a new one in Users. No account yet?{' '}
+        <button type="button" className="text-indigo-600 hover:underline dark:text-indigo-400" onClick={onSignUp}>Sign up</button>
+      </p>
+    </form>
   )
 }

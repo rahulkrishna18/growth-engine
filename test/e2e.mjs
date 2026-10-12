@@ -5,6 +5,7 @@
 // every write is attempted while signed out and must be refused.
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
+import http from 'node:http'
 import os from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
@@ -37,13 +38,21 @@ function writeHistory(thingId, subreddit) {
     insert into urls(url) values('${url}'); insert into visits(url, visit_time) values(last_insert_rowid(), ${chromeTime});`])
 }
 
+// Stand-in sign-in page: "Sign in" sets the LinkedIn login cookie and shows the
+// signed-in marker that electron-mode.js checks in test mode.
+const loginPage = http.createServer((req, res) => {
+  res.writeHead(200, { 'content-type': 'text/html' })
+  res.end('<title>Test sign-in page</title><p>test</p><button id="signin" onclick="document.cookie=\'li_at=test-session; path=/\'; document.body.insertAdjacentHTML(\'beforeend\', \'<i data-jg-test-signed-in></i>\')">Sign in</button>')
+})
+await new Promise((ok) => loginPage.listen(0, '127.0.0.1', ok))
+
 const env = {
   ...process.env,
   JSD_USER_DATA: userData,
   JSD_CHROME_PATH: path.join(root, 'test', 'fixtures', 'fake-chrome.sh'),
   JSD_FAKE_CHROME_LOG: chromeLog,
   // electron-mode.js (reused) loads this instead of the sites' login pages.
-  JG_POC_TEST_LOGIN_URL: 'data:text/html,<title>Test sign-in page</title><p>test</p>',
+  JG_POC_TEST_LOGIN_URL: `http://127.0.0.1:${loginPage.address().port}/feed/`,
 }
 delete env.ELECTRON_RUN_AS_NODE
 // colorScheme: null — no Playwright override, so pages see the app's own light/dark setting.
@@ -103,6 +112,23 @@ try {
   const closed = await until(async () => (await win.evaluate(() => window.jsd.accounts.list())).every((a) => !a.signingIn), 20000)
   record('E11', 'Closing the sign-in window hands the session to the host and resumes', !!closed, logs.length)
 
+  // Signing in: the window notices it and closes by itself (nobody clicks Close).
+  // The messages shown on the Accounts page are recorded, since the "Signed in"
+  // one is only up for the moment before the window closes.
+  await win.evaluate(() => {
+    window.__signInNotes = []
+    new MutationObserver(() => {
+      for (const t of document.body.innerText.match(/[^\n]*signed in to linkedin[^\n]*/gi) || []) if (!window.__signInNotes.includes(t)) window.__signInNotes.push(t)
+    }).observe(document.body, { subtree: true, childList: true, characterData: true })
+  })
+  await win.click('[data-connect="linkedin"]')
+  const loginWin = await app.waitForEvent('window', { timeout: 20000 }).catch(() => null)
+  await loginWin?.click('#signin', { timeout: 10000 }).catch(() => {})
+  const autoClosed = await until(async () => (await win.evaluate(() => window.jsd.accounts.list())).every((a) => !a.signingIn), 20000)
+  const notes = await win.evaluate(() => window.__signInNotes)
+  const noticed = notes.some((t) => /^Signed in to LinkedIn\. Saving and closing/.test(t))
+  record('E11b', 'Signing in is detected and the sign-in window closes by itself', !!loginWin && noticed && !!autoClosed && loginWin.isClosed(), { noticed, autoClosed: !!autoClosed, windowClosed: loginWin?.isClosed() })
+
   // Reddit draft: open in (stand-in) Chrome with the draft in the link.
   await win.click('[data-nav="compose"]')
   await win.click('button:visible:has-text("Reddit")')
@@ -159,6 +185,7 @@ try {
   record('E18', 'Light and dark mode switch the whole UI and are saved', !!dark && !!light && dark.bg !== light.bg && !!cycled && saved === 'dark', { dark: dark?.bg, light: light?.bg, saved })
 } finally {
   await app.close().catch(() => {})
+  loginPage.close()
 }
 const failed = results.filter((r) => r.verdict === 'FAIL').length
 fs.writeFileSync(path.join(root, 'test', 'e2e-results.json'), JSON.stringify({ at: new Date().toISOString(), results }, null, 2))

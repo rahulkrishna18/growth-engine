@@ -111,7 +111,7 @@ async function clearCookies(platform, { domain, name } = {}) {
 }
 
 // ---- hidden windows ----
-async function openHiddenWindow(platform, token, child) {
+async function openHiddenWindow(platform, token, child, show = false) {
   sessionFor(platform);
   const win = new BrowserWindow({
     show: false, useContentSize: true, ...WINDOW_SIZE,
@@ -125,6 +125,9 @@ async function openHiddenWindow(platform, token, child) {
   // Development: JG_SHOW_AUTOMATION_WINDOWS=1 (npm run start:show) shows the
   // automation windows, without taking focus, to watch the jobs run.
   if (process.env.JG_SHOW_AUTOMATION_WINDOWS === '1') { win.setTitle(`Automation (${platform}) - Growth Engine POC dev`); win.showInactive(); }
+  // The worker asked for a visible window (LinkedIn discovery, see
+  // worker/commands.js): shown in front, without taking focus.
+  else if (show) { win.setTitle(`${platform === 'linkedin' ? 'LinkedIn' : platform} discovery (visible) - Growth Engine`); win.showInactive(); win.moveTop(); }
   return {};
 }
 function closeWindow(token) {
@@ -164,7 +167,7 @@ async function handle(app, child, platform, op, args = {}) {
   if (!PLATFORMS.includes(platform)) throw new Error('Unknown platform.');
   switch (op) {
     case 'endpoint': return { port: await cdpPort(app) };
-    case 'open': return openHiddenWindow(platform, String(args.token), child);
+    case 'open': return openHiddenWindow(platform, String(args.token), child, !!args.show);
     case 'close': return closeWindow(String(args.token));
     case 'cookies': return getCookies(platform, args.urls);
     case 'addCookies': return addCookies(platform, args.cookies);
@@ -250,9 +253,20 @@ function openLoginWindow(platform, { onDetected, onClosed }) {
       done = true;
       await ses.cookies.flushStore().catch(() => {});
       const already = step === 'check-existing';
-      // Keep the browser available after sign-in. The user closes it directly
-      // or with the app's Done button when they have finished browsing.
-      onDetected({ autoClose: false, already });
+      // A new sign-in closes the window by itself after a moment (closing it
+      // hands the session to the automation host). A window opened while
+      // already signed in stays open, so the person can switch accounts; they
+      // close it themselves or with the app's Done button.
+      const autoClose = !already;
+      onDetected({ autoClose, already });
+      if (autoClose) {
+        setTimeout(() => {
+          if (win.isDestroyed()) return;
+          win.close();
+          // A page that still blocks closing: the session is saved, so end it.
+          setTimeout(() => { if (!win.isDestroyed()) win.destroy(); }, 3000);
+        }, 1500);
+      }
     } finally { checking = false; }
   }
   const soon = () => { clearTimeout(timer); timer = setTimeout(evaluate, 700); };

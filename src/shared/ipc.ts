@@ -8,6 +8,7 @@ export const IPC = {
   authState: 'auth:state',
   authSetup: 'auth:setup',
   authSignIn: 'auth:signIn',
+  authSignUp: 'auth:signUp',
   authSignOut: 'auth:signOut',
   authChangePassword: 'auth:changePassword',
   usersList: 'users:list',
@@ -87,6 +88,7 @@ export interface JsdApi {
     state(): Promise<AuthState>
     setup(input: { name: string; email: string; password: string; remember?: boolean }): Promise<Result<AuthState>>
     signIn(input: { email: string; password: string; remember?: boolean }): Promise<Result<AuthState>>
+    signUp(input: { name: string; email: string; password: string; remember?: boolean }): Promise<Result<AuthState>>
     signOut(): Promise<void>
     changePassword(oldPassword: string, newPassword: string): Promise<Result>
   }

@@ -14,7 +14,7 @@ import { getPost, getPostRow, queryPosts, setPostStatus } from './db/repos/posts
 import { listUsers as listUserRows } from './db/repos/users'
 import { accounts } from './services/accounts'
 import { getTheme, setTheme } from './services/appearance'
-import { AuthError, authState, changeOwnPassword, currentUser, onAuthChange, requireAdmin, requireUser, setupAdmin, signIn, signOut } from './services/auth'
+import { AuthError, authState, changeOwnPassword, currentUser, onAuthChange, requireAdmin, requireUser, setupAdmin, signIn, signOut, signUp } from './services/auth'
 import { locateChrome } from './services/chrome'
 import { discoverProject, postEvents } from './services/discovery'
 import { jobQueue } from './services/job-queue'
@@ -71,6 +71,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle(IPC.authState, () => authState())
   ipcMain.handle(IPC.authSetup, (_e, input) => setupAdmin(input || {}))
   ipcMain.handle(IPC.authSignIn, (_e, input) => signIn(input || {}))
+  ipcMain.handle(IPC.authSignUp, (_e, input) => signUp(input || {}))
   ipcMain.handle(IPC.authSignOut, () => {
     const u = currentUser()
     if (u) jobQueue().cancelQueuedOf(u.id)

@@ -10,6 +10,7 @@ const api: JsdApi = {
     state: () => call(IPC.authState),
     setup: (input) => call(IPC.authSetup, input),
     signIn: (input) => call(IPC.authSignIn, input),
+    signUp: (input) => call(IPC.authSignUp, input),
     signOut: () => call(IPC.authSignOut),
     changePassword: (oldPassword, newPassword) => call(IPC.authChangePassword, oldPassword, newPassword),
   },

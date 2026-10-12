@@ -62,6 +62,30 @@ try {
   const back = await win.waitForSelector('[data-user-name]', { timeout: 10000 }).then(() => true).catch(() => false)
   record('P3', 'Wrong password: one generic message; email is not case-sensitive', /not right/.test(wrong) && back, wrong)
 
+  // ---- sign up (both tabs are always there; later accounts are members) ----
+  await signOut()
+  const tabs = await win.evaluate(() => [!!document.querySelector('[data-tab-signin]'), !!document.querySelector('[data-tab-signup]')])
+  const signUp = async (name, email, password) => {
+    await win.click('[data-tab-signup]')
+    await win.waitForSelector('[data-signup-form]', { timeout: 10000 })
+    await win.fill('[data-signup-form] [data-name]', name)
+    await win.fill('[data-signup-form] [data-email]', email)
+    await win.fill('[data-signup-form] [data-password]', password)
+    await win.fill('[data-signup-form] [data-password-repeat]', password)
+    await win.click('[data-signup-form] [data-submit]')
+  }
+  await signUp('Sam Self', 'sam@example.com', 'member pass 9')
+  await win.waitForSelector('[data-user-name]', { timeout: 15000 }).catch(() => {})
+  const sam = await win.evaluate(() => window.jsd.auth.state())
+  record('P3a', 'Sign up: Sign in and Sign up tabs shown; a later sign-up is a signed-in member', tabs[0] && tabs[1] && sam.user?.email === 'sam@example.com' && sam.user?.role === 'member', { tabs, user: sam.user && { email: sam.user.email, role: sam.user.role } })
+  await signOut()
+  await signUp('Copy Cat', 'ADA@example.com', 'another pass 1')
+  const taken = await win.waitForSelector('[data-signup-error]', { timeout: 10000 }).then((e) => e.textContent()).catch(() => '')
+  record('P3b', 'Sign up with an email already used: refused, nobody signed in', /already exists/.test(taken) && !(await win.evaluate(() => window.jsd.auth.state())).user, taken)
+  await win.click('[data-tab-signin]')
+  await signIn('ada@example.com', 'admin pass 123')
+  await win.waitForSelector('[data-user-name]', { timeout: 10000 })
+
   // ---- projects ----
   await win.click('[data-nav="projects"]')
   await win.click('[data-new-project]')

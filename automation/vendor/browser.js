@@ -396,6 +396,152 @@ async function linkedInPostUrlFromCard(page, text) {
   return copyLinkedInPostUrl(page, await visibleCopyLink(page));
 }
 
+// LinkedIn's content search is server-driven UI: the page and each "load
+// more" response carry every result card's data. A card's Send action holds
+// `postSlugUrl` (the same permalink "Copy link to post" gives) shortly after
+// that card's own key, `FEED_SOCIAL_ACTIONS_DISABLED<componentkey>`. Pair each
+// permalink with the nearest key before it; a key or permalink that pairs
+// more than once is dropped, so those cards fall back to Copy link. Group
+// posts carry a feed/update/urn:li:groupPost:... link instead of /posts/.
+const LINKEDIN_CARD_KEY_MARKER = /FEED_SOCIAL_ACTIONS_DISABLED([A-Za-z0-9_-]{20,100})/g;
+const LINKEDIN_SLUG_URL = /"postSlugUrl":"(https:\/\/www\.linkedin\.com\/(?:posts|feed\/update)\/[^"\\\s]+)"/g;
+const LINKEDIN_PAIR_DISTANCE = 8000;
+function linkedInPermalinksFromPayload(text) {
+  const body = String(text || '').replace(/\\"/g, '"');
+  const events = [];
+  for (const m of body.matchAll(LINKEDIN_CARD_KEY_MARKER)) events.push({ at: m.index, key: m[1] });
+  for (const m of body.matchAll(LINKEDIN_SLUG_URL)) events.push({ at: m.index, url: m[1] });
+  events.sort((a, b) => a.at - b.at);
+  const byKey = new Map();
+  const keysByUrl = new Map();
+  let last = null;
+  for (const event of events) {
+    if (event.key) { last = event; continue; }
+    if (!last || event.at - last.at > LINKEDIN_PAIR_DISTANCE || !linkedInUrl(event.url)) continue;
+    const urls = byKey.get(last.key) || new Set();
+    urls.add(event.url); byKey.set(last.key, urls);
+    const keys = keysByUrl.get(event.url) || new Set();
+    keys.add(last.key); keysByUrl.set(event.url, keys);
+    last = null; // one permalink per key marker
+  }
+  const result = new Map();
+  for (const [key, urls] of byKey) {
+    const [url] = urls;
+    if (urls.size === 1 && keysByUrl.get(url).size === 1) result.set(key, url);
+  }
+  return result;
+}
+
+// Collects permalinks from the search page and its "load more" responses
+// while the page is open. lookup(keys) waits for responses still being read.
+//
+// LinkedIn streams these responses (1.5-3 MB each) and the page sometimes
+// cancels a stream once it has drawn the cards. Chromium keeps no body for a
+// canceled request, so reading it afterwards (Playwright's response.text(),
+// Network.getResponseBody) failed now and then and sent its cards to Copy
+// link. The data is therefore collected while it arrives
+// (Network.streamResourceContent, in a CDP session of our own).
+const LINKEDIN_SEARCH_DATA_BUFFER = { maxTotalBufferSize: 256 * 1024 * 1024, maxResourceBufferSize: 64 * 1024 * 1024 };
+const LINKEDIN_LOOKUP_WAIT = 15000;
+function linkedInSearchData(url) {
+  return linkedInSearchUrl(url) || /\/flagship-web\/rsc-action\/actions\/pagination\?[^#]*contentSearchResults/.test(url);
+}
+async function captureLinkedInPermalinks(page) {
+  const found = new Map();
+  const conflicts = new Set();
+  const pending = new Set();
+  const read = (body) => {
+    const reading = body.then((text) => {
+      for (const [key, permalink] of linkedInPermalinksFromPayload(text)) {
+        if (found.has(key) && found.get(key) !== permalink) conflicts.add(key);
+        found.set(key, permalink);
+      }
+    }).catch((error) => {
+      console.log(`[linkedin discovery] could not read search data (${String(error && error.message).split('\n')[0].slice(0, 120)}); its cards use Copy link`);
+    }).finally(() => pending.delete(reading));
+    pending.add(reading);
+  };
+  let stopReading;
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send('Network.enable', LINKEDIN_SEARCH_DATA_BUFFER);
+    // requestId -> { chunks, streaming, done(), fail(error) }
+    const loading = new Map();
+    const text = (chunks) => Buffer.concat(chunks).toString('utf8');
+    cdp.on('Network.responseReceived', ({ requestId, response }) => {
+      if (!linkedInSearchData(response.url)) return;
+      const entry = { chunks: [], streaming: false };
+      loading.set(requestId, entry);
+      read(new Promise((resolve, reject) => {
+        // Whatever arrived counts, also when the page canceled the stream.
+        entry.done = () => resolve(entry.streaming
+          ? text(entry.chunks)
+          : cdp.send('Network.getResponseBody', { requestId }).then((r) => (r.base64Encoded ? Buffer.from(r.body, 'base64').toString('utf8') : r.body)));
+        entry.fail = (error) => (entry.streaming && entry.chunks.length ? resolve(text(entry.chunks)) : reject(error));
+        cdp.send('Network.streamResourceContent', { requestId }).then((r) => {
+          entry.streaming = true;
+          if (r.bufferedData) entry.chunks.unshift(Buffer.from(r.bufferedData, 'base64'));
+        }).catch(() => {}); // finished already: read the stored body instead
+      }));
+    });
+    cdp.on('Network.dataReceived', ({ requestId, data }) => {
+      const entry = loading.get(requestId);
+      if (entry && data) entry.chunks.push(Buffer.from(data, 'base64'));
+    });
+    const finish = (requestId, error) => {
+      const entry = loading.get(requestId);
+      if (!entry) return;
+      loading.delete(requestId);
+      if (error) entry.fail(error); else entry.done();
+    };
+    cdp.on('Network.loadingFinished', ({ requestId }) => finish(requestId));
+    cdp.on('Network.loadingFailed', ({ requestId, errorText, canceled }) => finish(requestId, new Error(canceled ? 'request canceled' : errorText || 'request failed')));
+    stopReading = () => {
+      for (const requestId of [...loading.keys()]) finish(requestId, new Error('search finished'));
+      cdp.detach().catch(() => {});
+    };
+  } catch (error) {
+    // No CDP session for this page: read the responses through Playwright.
+    const onResponse = (response) => { if (linkedInSearchData(response.url())) read(response.text()); };
+    page.on('response', onResponse);
+    stopReading = () => page.off('response', onResponse);
+  }
+  // A card's componentkeys hold its key as is or wrapped
+  // ("expanded<key>FeedType_...", "update-card-focus<key>FeedType_...").
+  const match = (keys) => {
+    const urls = new Set();
+    for (const [key, url] of found) {
+      if (!conflicts.has(key) && keys.some((value) => value.includes(key))) urls.add(url);
+    }
+    return urls.size === 1 ? [...urls][0] : '';
+  };
+  return {
+    async lookup(keys) {
+      if (!keys.length) return '';
+      if (!match(keys) && pending.size) {
+        let timer;
+        await Promise.race([Promise.allSettled([...pending]), new Promise((resolve) => { timer = setTimeout(resolve, LINKEDIN_LOOKUP_WAIT); })]);
+        clearTimeout(timer);
+      }
+      return match(keys);
+    },
+    known: () => found.size,
+    stop: () => stopReading(),
+  };
+}
+
+// Every componentkey on a result card; the first one identifies the card.
+async function linkedInCardKeys(card) {
+  return card.evaluate((element) => {
+    const keys = new Set();
+    for (const node of [element, ...element.querySelectorAll('[componentkey]')]) {
+      const value = node.getAttribute && node.getAttribute('componentkey');
+      if (value) keys.add(value);
+    }
+    return { id: [...keys][0] || '', keys: [...keys] };
+  }).catch(() => ({ id: '', keys: [] }));
+}
+
 function linkedInActivityUrn(value) {
   if (typeof value === 'string') {
     const match = value.match(/urn:li:activity:\d+/);
@@ -763,37 +909,61 @@ async function redditSearch(query, product, options = {}) {
   } finally { await saveSession().catch(() => {}); await page.close().catch(() => {}); }
 }
 async function linkedInSearchOnPage(page, query, product, options = {}) {
+  const started = Date.now();
+  const permalinks = await captureLinkedInPermalinks(page);
+  try {
     await openLinkedInSearch(page, query, options);
     try {
       await page.waitForSelector('div[role="listitem"]', { state: 'visible', timeout: 45000 });
     } catch (err) {
-      if (/Timeout/i.test(err.message)) return [];
+      if (/Timeout/i.test(err.message)) {
+        const shown = await page.evaluate(() => `${document.title} | ${location.pathname} | ${(document.body.innerText || '').replace(/\s+/g, ' ').slice(0, 160)}`).catch(() => '');
+        console.log(`[linkedin discovery] no results within 45s for "${query}": ${shown}`);
+        return [];
+      }
       throw err;
     }
     let inspected = 0;
+    const stats = { pageData: 0, copyLink: 0 };
+    // Cards stay in the list while scrolling; each is read once.
+    const done = new Set();
     const extract = async () => {
       const posts = [];
       const cards = page.locator('div[role="listitem"]'); const count = await cards.count();
       for (let i = 0; i < count; i += 1) {
         const card = cards.nth(i);
         await card.waitFor({ state: 'visible', timeout: 90000 });
+        const { id: cardId, keys } = await linkedInCardKeys(card);
+        if (cardId && done.has(cardId)) continue;
         const seeMores = card.locator('button.see-more-less-update-text-indicator, button:has-text("see more"), button:has-text("See more"), button:has-text("…see more")');
         const countSeeMores = await seeMores.count();
         for (let j = 0; j < countSeeMores; j += 1) {
           await seeMores.nth(j).click({timeout: 2000}).catch(() => {});
         }
-        await page.waitForTimeout(250);
+        // Read the card once LinkedIn has redrawn it with the full text.
+        for (let wait = 0; countSeeMores && wait < 6; wait += 1) {
+          await page.waitForTimeout(250);
+          if (!await seeMores.count().catch(() => 0)) break;
+        }
         const cardText = await card.innerText();
         const text = cardText.replace(/\s+/g, ' ').trim();
         const profile = linkedInProfile(cardText);
         const post = { title: text.split('\n')[0] || text, body: cardText.trim(), fingerprint: text.slice(0, 240), query, ...profile };
-        if (!post.title.startsWith('Feed post')) continue;
+        if (!post.title.startsWith('Feed post')) { if (cardId) done.add(cardId); continue; }
         inspected += 1;
-        const menuButton = await waitForLinkedInCard(card);
-        await menuButton.click({ timeout: 30000 });
-        const copy = await visibleCopyLink(page);
-        const url = await copyLinkedInPostUrl(page, copy);
-        await page.keyboard.press('Escape').catch(() => {});
+        let url = await permalinks.lookup(keys);
+        if (url) stats.pageData += 1;
+        else {
+          // Not in the page data (or not unambiguously): open this card's menu.
+          console.log(`[linkedin discovery] Copy link for "${(profile.author || text.slice(10, 50)).slice(0, 60)}": no page-data link for card ${cardId || '(no key)'} (${keys.length} keys, ${permalinks.known()} links known)`);
+          const menuButton = await waitForLinkedInCard(card);
+          await menuButton.click({ timeout: 30000 });
+          const copy = await visibleCopyLink(page);
+          url = await copyLinkedInPostUrl(page, copy);
+          await page.keyboard.press('Escape').catch(() => {});
+          stats.copyLink += 1;
+        }
+        if (cardId) done.add(cardId);
         posts.push({ ...post, url });
       }
       return posts;
@@ -815,13 +985,18 @@ async function linkedInSearchOnPage(page, query, product, options = {}) {
         });
       }, knownFingerprints, { timeout: 10000 }).catch(() => {});
     };
-    const discovered = await collectScrollPasses('linkedin', extract, scrollAndWait);
+    // LinkedIn adds three results per scroll. Opening every card's menu used
+    // to take long enough for two or three pages to load during each of the
+    // default four passes (about 24 results); without those clicks, eight
+    // passes keep that coverage. Stop early when two scrolls add nothing.
+    const discovered = await collectScrollPasses('linkedin', extract, scrollAndWait, undefined, { maxPasses: 8, maxStagnantPasses: 2 });
     // This mirrors the POC: after direct card inspection has started, never
     // replace a post URL with a search-engine result. Only use permalinks from
     // LinkedIn itself. The DOM fallback is solely for LinkedIn layouts that
     // expose direct post links but no result cards at all.
     // The Copy Link handler belongs to the exact card whose menu was opened;
     // do not navigate away from the search results just to verify it again.
+    console.log(`[linkedin discovery] ${inspected} posts in ${Math.round((Date.now() - started) / 100) / 10}s: ${stats.pageData} links from page data, ${stats.copyLink} by Copy link`);
     if (discovered.length) return discovered.filter((post) => linkedInUrl(post.url) && strict(post, product));
     if (inspected) return [];
     const fallback = await page.locator('a[href*="/feed/update/"], a[href*="/posts/"]').evaluateAll((links, discoveryQuery) => {
@@ -833,6 +1008,9 @@ async function linkedInSearchOnPage(page, query, product, options = {}) {
       }).filter((post) => post.url && !unique.has(post.url) && unique.add(post.url));
     }, query);
     return fallback.filter((post) => linkedInUrl(post.url) && strict(post, product));
+  } finally {
+    permalinks.stop();
+  }
 }
 
 async function runLinkedInQueries(queries, searchOne) {
@@ -1435,9 +1613,13 @@ async function comment(platform, url, commentText) {
   const limit = commentLengthLimit(platform);
   if (!commentText || !commentText.trim()) throw new Error('Enter a comment before posting.');
   if (limit && commentText.length > limit) throw new Error(`This comment exceeds the ${limit}-character ${platform === 'linkedin' ? 'LinkedIn' : 'Reddit'} limit.`);
+  const started = Date.now();
+  const seconds = () => Math.round((Date.now() - started) / 100) / 10;
   const ctx = await browser(); const page = await ctx.newPage();
+  let opened = 0; let submitted = 0;
   try {
     await page.goto(url, { waitUntil: platform === 'linkedin' ? 'domcontentloaded' : 'commit', timeout: 45000 });
+    opened = seconds();
     const visibleCount = async () => page.getByText(commentText.trim()).evaluateAll((nodes) => nodes.filter((node) => node.checkVisibility() && !node.closest('[contenteditable="true"], .ql-clipboard, shreddit-comment-composer, comment-composer-host')).length).catch(() => 0);
     const before = await visibleCount();
     if (platform === 'reddit') {
@@ -1471,12 +1653,23 @@ async function comment(platform, url, commentText) {
       const submitBtn = (await composer.count()) ? composer.getByRole('button', { name: /^(?:comment|post)$/i }).last() : card.getByRole('button', { name: /^(?:comment|post)$/i }).last();
       await submitBtn.click({ timeout: 10000 });
     }
-    for (let attempt = 0; attempt < 10; attempt += 1) {
-      await page.waitForTimeout(750);
-      if (await visibleCount() > before) return { ok: true, verified: true };
+    submitted = seconds();
+    // Check often: the comment usually shows within a second of submitting.
+    // Same overall limit as before (about 7.5 seconds).
+    for (let attempt = 0; attempt < 30; attempt += 1) {
+      await page.waitForTimeout(250);
+      if (await visibleCount() > before) {
+        console.log(`[${platform} comment] post opened in ${opened}s, submitted at ${submitted}s, visible at ${seconds()}s`);
+        return { ok: true, verified: true };
+      }
     }
     const label = platform === 'linkedin' ? 'LinkedIn' : platform === 'reddit' ? 'Reddit' : 'X';
+    console.log(`[${platform} comment] post opened in ${opened}s, submitted at ${submitted}s, not visible by ${seconds()}s`);
     throw new Error(`${label} did not render the new comment after submission; it was not marked as posted.`);
-  } finally { await saveSession().catch(() => {}); await page.close().catch(() => {}); }
+  } finally {
+    // Report the result right away; saving the session and closing the
+    // window happen after it.
+    saveSession().catch(() => {}).finally(() => page.close().catch(() => {}));
+  }
 }
-module.exports = { connect, logout, cleanupPersistentPages, closeCdpPageTargets, connectOverCdp, platformFromUrl, redditSearch, linkedInSearch, linkedInSearchMany, xSearch, collectScrollPasses, runLinkedInQueries, linkedInProfile, openLinkedInSearch, buildLinkedInSearchUrl, buildRedditSearchUrl, buildXSearchUrl, expandXPostText, xDetailPostText, hydrateXPostBodies, collectXNoteTweetTexts, captureXSearchTexts, extractXArticles, xStatusId, linkedInUrl, xPostUrl, redditPostUrl, comment, commentLengthLimit, xReplyEditor, submitXReply, xPostComposerEditor, submitXPost, createdTweetFromPayload, verifyXPublishedPost, deleteXPost, publishXPost, publishRedditPost, deleteRedditPost, publishLinkedInPost, editLinkedInPost, deleteLinkedInPost, strict, status, connectionStatus, connectionsFromCookies, redditSessionFromHtml, verifiedConnections, verifyConnection, cdpEndpoint };
+module.exports = { connect, logout, cleanupPersistentPages, closeCdpPageTargets, connectOverCdp, platformFromUrl, redditSearch, linkedInSearch, linkedInSearchMany, xSearch, collectScrollPasses, runLinkedInQueries, linkedInProfile, linkedInPermalinksFromPayload, openLinkedInSearch, buildLinkedInSearchUrl, buildRedditSearchUrl, buildXSearchUrl, expandXPostText, xDetailPostText, hydrateXPostBodies, collectXNoteTweetTexts, captureXSearchTexts, extractXArticles, xStatusId, linkedInUrl, xPostUrl, redditPostUrl, comment, commentLengthLimit, xReplyEditor, submitXReply, xPostComposerEditor, submitXPost, createdTweetFromPayload, verifyXPublishedPost, deleteXPost, publishXPost, publishRedditPost, deleteRedditPost, publishLinkedInPost, editLinkedInPost, deleteLinkedInPost, strict, status, connectionStatus, connectionsFromCookies, redditSessionFromHtml, verifiedConnections, verifyConnection, cdpEndpoint };

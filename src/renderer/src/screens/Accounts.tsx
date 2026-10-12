@@ -62,7 +62,9 @@ export function Accounts() {
         <div className="mb-5">
           <Notice tone={signIn.phase === 'detected' ? 'ok' : 'busy'} actions={<Button variant="secondary" onClick={() => window.jsd.accounts.finishSignIn()}>{signIn.phase === 'detected' ? 'Done' : 'Close window'}</Button>}>
             {signIn.phase === 'detected'
-              ? `${signIn.already ? 'Already signed in to' : 'Signed in to'} ${PLATFORM_LABEL[signIn.platform]}. Saving and closing the window…`
+              ? signIn.already
+                ? `Already signed in to ${PLATFORM_LABEL[signIn.platform]}. The window stays open in case you want to switch accounts; click Done when finished.`
+                : `Signed in to ${PLATFORM_LABEL[signIn.platform]}. Saving and closing the window…`
               : `A sign-in window for ${PLATFORM_LABEL[signIn.platform]} is open. Sign in there with your password; it closes by itself once you're signed in. ("Continue with Google/Apple" may not work in this window.)`}
           </Notice>
         </div>
