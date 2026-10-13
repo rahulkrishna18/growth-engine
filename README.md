@@ -1,8 +1,8 @@
 # Growth Engine
 
-A macOS desktop app for LinkedIn, Reddit and X: find conversations, reply,
-and publish posts from your own accounts. All browser automation runs locally
-on your Mac in the app's own Chromium (Electron), with one separate, saved
+A desktop app for macOS and Windows for LinkedIn, Reddit and X: find
+conversations, reply, and publish posts from your own accounts. All browser
+automation runs locally on your computer in the app's own Chromium (Electron), with one separate, saved
 session per platform. Built from the Growth Engine macOS POC
 (`~/Documents/growth-engine-poc`, tag `poc-reference`), which is unchanged.
 
@@ -184,7 +184,25 @@ publish and delete a LinkedIn and an X post, and post one Reddit draft.
 
 ```
 npm run dist:mac   # dist/: .dmg and .zip, ad-hoc signed, not notarized
+npm run dist:win   # dist/: Growth Engine Setup <version>.exe, unsigned (build on Windows)
 ```
+
+**Windows.** Build on a Windows PC (or a Windows CI runner) with `npm run
+dist:win`. A Mac can also build the installer, without setting the program
+name, version and icon in the `.exe`:
+`npm run build && npx electron-builder --win --x64 -c.win.signAndEditExecutable=false`.
+The installer is per user (no administrator rights) and lets you choose the
+folder; unsigned, so Windows SmartScreen asks once (More info → Run anyway).
+On Windows the app has a normal title bar, keeps running in the notification
+area (tray) when its window is closed, encrypts the AI key and "keep me signed
+in" with Windows data protection instead of the Keychain, finds Chrome through
+its App Paths registration or install folders, and closes it by asking its
+windows to close. Everything else is the same code on both systems.
+
+**Not yet tested on Windows** (no Windows PC so far): the installer, the
+tray, the Reddit draft flow in Chrome (finding, closing, reading History while
+Chrome runs), and the end-to-end tests, which use a shell script as the
+stand-in for Chrome and the `sqlite3` command line (macOS only for now).
 
 ## How it is built
 
@@ -214,7 +232,8 @@ src/
       workers.ts       one automation worker per platform (utilityProcess)
       job-queue.ts     queue, history, write pacing
       reddit-posts.ts  Reddit drafts in Chrome, post detection, verification
-      chrome.ts        finds/launches/quits Chrome, reads its History
+      chrome.ts        finds/launches/quits Chrome, reads its History (macOS and Windows)
+      tray.ts          Windows: notification-area icon (open, quit)
       logger.ts
     db/                SQLite (better-sqlite3), see Data below
       index.ts           open (with backup), migrate, close
@@ -316,6 +335,9 @@ right-click → Open the first time. For wider distribution:
    with a Keychain key. It stays off until step 2, because the host copy has a
    different signature and the Keychain would ask for access.
 4. Add an update channel (for example `electron-updater` with a private feed).
+5. Windows: sign the installer and the app with a code-signing certificate
+   (or Azure Trusted Signing) so SmartScreen does not warn, and add an app icon
+   (`build/icon.ico`).
 
 ## Known limitations
 

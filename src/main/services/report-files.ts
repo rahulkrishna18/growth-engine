@@ -97,7 +97,7 @@ th { color: #52525b; font-weight: 600; } td:first-child { white-space: nowrap; f
 </style></head><body>
 <h1>Growth Engine report</h1>
 <div class="sub">${esc(rangeText(report.query.from, report.query.to))} · ${esc(report.scope)}</div>
-<div class="small">Made ${esc(stamp(report.generatedAt))} by ${esc(report.generatedBy)}. Times are this Mac's local time; actions are listed by when they happened.</div>
+<div class="small">Made ${esc(stamp(report.generatedAt))} by ${esc(report.generatedBy)}. Times are the local time of the computer that made the report; actions are listed by when they happened.</div>
 <div class="kpis">${kpis}</div>
 ${issues ? `<p class="small">Also: ${esc(issues)}.</p>` : ''}
 ${table('By platform', report.byPlatform)}

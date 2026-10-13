@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import type { AiStatus } from '@shared/types'
 import { db } from '../../db'
 import { getSetting, setSetting } from '../../db/repos/settings'
+import { KEY_STORE, osOf } from '@shared/platform'
 
 export const DEFAULT_MODEL = 'claude-sonnet-4-6'
 export const isFakeAi = (): boolean => process.env.JSD_AI_FAKE === '1'
@@ -45,7 +46,7 @@ export function aiStatusBase(): Omit<AiStatus, 'usage'> {
 
 export function saveApiKey(key: string | null): void {
   if (!key) { setSetting(db(), 'ai.apiKey', null); return }
-  if (!safeStorage.isEncryptionAvailable()) throw new Error('macOS Keychain encryption is not available, so the key cannot be stored safely.')
+  if (!safeStorage.isEncryptionAvailable()) throw new Error(`Encryption with ${KEY_STORE[osOf(process.platform)]} is not available, so the key cannot be stored safely.`)
   setSetting(db(), 'ai.apiKey', safeStorage.encryptString(key.trim()).toString('base64'))
 }
 export function saveModel(model: string | null): void { setSetting(db(), 'ai.model', model || null) }

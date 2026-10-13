@@ -4,6 +4,7 @@ import { PLATFORMS, PLATFORM_LABEL, type AccountState, type Platform, type Syste
 import { Badge, Button, Card, Notice, PageHeader, PlatformMark } from '../components/ui'
 import { timeAgo } from '../lib/format'
 import { useStore } from '../lib/store'
+import { thisComputer } from '../lib/platform'
 
 const WHAT: Record<Platform, string> = {
   linkedin: 'Search posts, comment, publish, edit and delete posts.',
@@ -44,7 +45,7 @@ export function Accounts() {
 
   return (
     <div>
-      <PageHeader title="Accounts" subtitle="One saved session per platform, shared by everyone who uses the app on this Mac. Everything runs on this Mac."
+      <PageHeader title="Accounts" subtitle={`One saved session per platform, shared by everyone who uses the app on ${thisComputer}. Everything runs on ${thisComputer}.`}
         actions={<Button variant="secondary" icon={<RefreshCw className="size-4" />} onClick={() => window.jsd.accounts.refresh()}>Check all</Button>} />
 
       {firstRun && (

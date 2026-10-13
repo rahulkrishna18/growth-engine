@@ -21,7 +21,10 @@ const fs = require('fs');
 const PLATFORMS = ['linkedin', 'reddit', 'x'];
 const LOGIN_URL = { linkedin: 'https://www.linkedin.com/login', reddit: 'https://www.reddit.com/login/', x: 'https://x.com/i/flow/login' };
 const WINDOW_SIZE = { width: 1440, height: 1000 };
-const REDDIT_USER_AGENT = `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
+// Chrome's own user agent for this system (Chrome reports these fixed OS
+// strings on every macOS and Windows version).
+const REDDIT_OS = process.platform === 'win32' ? 'Windows NT 10.0; Win64; x64' : 'Macintosh; Intel Mac OS X 10_15_7';
+const REDDIT_USER_AGENT = `Mozilla/5.0 (${REDDIT_OS}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`;
 
 const partition = (platform) => `persist:jg-${platform}`;
 // Electron grants every permission a page asks for (camera, microphone,

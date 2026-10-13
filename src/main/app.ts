@@ -13,15 +13,20 @@ import { jobQueue } from './services/job-queue'
 import { log, logError } from './services/logger'
 import { redditPosts } from './services/reddit-posts'
 import { stopWorkers } from './services/workers'
+import { createTray, hasTray, noteStillRunning } from './services/tray'
 
 let win: BrowserWindow | null = null
 let quitting = false
+const mac = process.platform === 'darwin'
+const windows = process.platform === 'win32'
 
 function createWindow(): void {
   win = new BrowserWindow({
     width: 1280, height: 840, minWidth: 980, minHeight: 640,
     title: 'Growth Engine',
-    titleBarStyle: 'hiddenInset', trafficLightPosition: { x: 16, y: 18 },
+    // macOS: content up to the top, with the window buttons inset. Windows:
+    // the standard frame and buttons, without the menu bar.
+    ...(mac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } } : { autoHideMenuBar: true }),
     backgroundColor: windowBackground(), show: false,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
@@ -31,7 +36,7 @@ function createWindow(): void {
   win.webContents.on('will-navigate', (event, url) => { if (url !== win?.webContents.getURL()) event.preventDefault() })
   watchRenderer(win)
   load(win)
-  win.on('closed', () => { win = null })
+  win.on('closed', () => { win = null; if (!quitting) noteStillRunning() })
 }
 function load(w: BrowserWindow): void {
   if (process.env.ELECTRON_RENDERER_URL) w.loadURL(process.env.ELECTRON_RENDERER_URL)
@@ -59,7 +64,7 @@ function watchRenderer(w: BrowserWindow): void {
   w.on('responsive', () => log('[window] responding again'))
 }
 
-// Keep the Mac from suspending the app while jobs run (App Nap).
+// Keep the computer from suspending the app while jobs run (App Nap on macOS).
 function keepAwakeWhileBusy(): void {
   let blocker: number | null = null
   jobQueue().on('job', () => {
@@ -71,11 +76,13 @@ function keepAwakeWhileBusy(): void {
 
 export function runApp(): void {
   if (!app.requestSingleInstanceLock()) { app.quit(); return }
+  if (windows) app.setAppUserModelId('com.growthengine.app') // taskbar grouping and notifications
   // A mistake in one service must not take the app (and running jobs) down
   // silently: it is logged, and the app keeps going.
   process.on('uncaughtException', (e) => logError(`[main] uncaught: ${e.stack || e.message}`))
   process.on('unhandledRejection', (reason) => logError(`[main] unhandled promise rejection: ${reason instanceof Error ? reason.stack || reason.message : String(reason)}`))
-  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus() } })
+  // Opening the app again shows its window (it may have been closed to the tray).
+  app.on('second-instance', () => { if (win) { if (win.isMinimized()) win.restore(); win.focus() } else createWindow() })
 
   app.whenReady().then(async () => {
     log(`Growth Engine ${app.getVersion()} (Electron ${process.versions.electron})`)
@@ -97,6 +104,7 @@ export function runApp(): void {
     startRecording()
     registerIpc(() => win)
     createWindow()
+    if (windows) createTray(() => { if (win) { if (win.isMinimized()) win.restore(); win.show(); win.focus() } else createWindow() }, () => app.quit())
     keepAwakeWhileBusy()
     redditPosts()
     startHost()
@@ -104,9 +112,10 @@ export function runApp(): void {
       .catch((e: Error) => logError(`[automation host] ${e.message}`))
   })
 
-  // macOS: closing the window keeps the app (and its jobs) running; the Dock
-  // icon reopens it, Cmd+Q quits.
-  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+  // Closing the window keeps the app (and its jobs) running. macOS: the Dock
+  // icon reopens it, Cmd+Q quits. Windows: the tray icon reopens it, its
+  // menu quits. Elsewhere (no tray): closing the window quits.
+  app.on('window-all-closed', () => { if (!mac && !hasTray()) app.quit() })
   app.on('activate', () => { if (!win) createWindow() })
 
   app.on('before-quit', async (event) => {

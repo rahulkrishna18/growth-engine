@@ -7,6 +7,7 @@ import { plural, problemsText, rangeText, startOfDay } from '@shared/report-labe
 import { ActionRow, GroupTable, Tile } from '../components/ReportParts'
 import { Button, Card, Input, Notice, PageHeader, PlatformMark, Segmented, Select, cx } from '../components/ui'
 import { useStore } from '../lib/store'
+import { fileManager } from '../lib/platform'
 
 type Preset = 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'last_month' | 'custom'
 type Kind = 'all' | 'comments' | 'posts' | 'changes' | 'problems'
@@ -142,7 +143,7 @@ export function Reports({ visible }: { visible: boolean }) {
       {error && <div className="mb-4" data-report-error><Notice tone="bad">{error}</Notice></div>}
       {saved && (
         <div className="mb-4" data-report-saved>
-          <Notice tone="ok" actions={<Button variant="secondary" icon={<FolderOpen className="size-4" />} onClick={() => window.jsd.system.showFile(saved.path)}>Show in Finder</Button>}>
+          <Notice tone="ok" actions={<Button variant="secondary" icon={<FolderOpen className="size-4" />} onClick={() => window.jsd.system.showFile(saved.path)}>Show in {fileManager}</Button>}>
             Saved {saved.actions} actions to {saved.path.split('/').pop()}
           </Notice>
         </div>

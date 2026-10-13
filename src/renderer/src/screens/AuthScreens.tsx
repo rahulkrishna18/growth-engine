@@ -3,6 +3,7 @@ import { LogIn, ShieldCheck, UserPlus } from 'lucide-react'
 import { Button, Field, Input, Notice } from '../components/ui'
 import { ThemeCycleButton } from '../components/ThemeControl'
 import { useStore } from '../lib/store'
+import { thisComputer } from '../lib/platform'
 
 function AuthFrame({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
@@ -23,7 +24,7 @@ function AuthFrame({ title, subtitle, children }: { title: string; subtitle: str
 function Remember({ checked, onChange }: { checked: boolean; onChange(v: boolean): void }) {
   return (
     <label className="flex items-center gap-2 text-[13px] text-zinc-600 dark:text-zinc-400">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} data-remember /> Keep me signed in on this Mac
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} data-remember /> Keep me signed in on {thisComputer}
     </label>
   )
 }
@@ -38,7 +39,7 @@ export function AuthScreen({ firstRun }: { firstRun: boolean }) {
     ? 'bg-white text-zinc-900 shadow-sm dark:bg-zinc-700 dark:text-zinc-100'
     : 'text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200'}`
   return (
-    <AuthFrame title="Growth Engine" subtitle={tab === 'signin' ? 'Sign in to continue.' : firstRun ? 'Create the first account on this Mac.' : 'Create your account.'}>
+    <AuthFrame title="Growth Engine" subtitle={tab === 'signin' ? 'Sign in to continue.' : firstRun ? `Create the first account on ${thisComputer}.` : 'Create your account.'}>
       <div className="mb-5 flex gap-1 rounded-lg bg-zinc-100 p-1 dark:bg-zinc-800" role="tablist">
         <button type="button" role="tab" aria-selected={tab === 'signin'} className={tabClass('signin')} onClick={() => setTab('signin')} data-tab-signin>Sign in</button>
         <button type="button" role="tab" aria-selected={tab === 'signup'} className={tabClass('signup')} onClick={() => setTab('signup')} data-tab-signup>Sign up</button>
@@ -79,7 +80,7 @@ function SignUpForm({ firstRun }: { firstRun: boolean }) {
       </Button>
       <p className="text-[12px] text-zinc-500">
         {firstRun
-          ? 'You are the first person on this Mac, so you become the administrator. Searches, comments and posts made before this are assigned to you.'
+          ? `You are the first person on ${thisComputer}, so you become the administrator. Searches, comments and posts made before this are assigned to you.`
           : 'New accounts are members. An administrator can change roles in Users.'}
       </p>
     </form>
@@ -104,7 +105,7 @@ function SignInForm({ firstRun, onSignUp }: { firstRun: boolean; onSignUp(): voi
     <form onSubmit={submit} className="grid gap-4" data-signin-form>
       {firstRun && (
         <Notice tone="warn">
-          No accounts on this Mac yet. Accounts are kept on each Mac, so an account from another Mac does not work here.{' '}
+          No accounts on {thisComputer} yet. Accounts are kept on each computer, so an account from another computer does not work here.{' '}
           <button type="button" className="font-medium underline" onClick={onSignUp}>Sign up</button> first.
         </Notice>
       )}

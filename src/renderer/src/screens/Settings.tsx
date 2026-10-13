@@ -4,6 +4,7 @@ import { AI_MODELS, PLATFORMS, PLATFORM_LABEL, type AiUsageWindow, type Platform
 import { ThemeSegmented } from '../components/ThemeControl'
 import { Badge, Button, Card, Input, Notice, PageHeader, PlatformMark, Select, cx } from '../components/ui'
 import { useStore } from '../lib/store'
+import { keyStore, systemName } from '../lib/platform'
 
 interface Health { savedLoginCookie: boolean; session: string; search?: string; withFullText?: number; seconds: number }
 interface Diagnosis { outcome: string; httpStatus?: number | null; finalUrl?: string; error?: string }
@@ -42,7 +43,7 @@ export function Settings() {
       <Card className="flex items-center justify-between gap-4">
         <div>
           <h2 className="text-[14px] font-semibold">Appearance</h2>
-          <p className="text-[12.5px] text-zinc-500">Follow macOS, or always use light or dark mode.</p>
+          <p className="text-[12.5px] text-zinc-500">Follow {systemName}, or always use light or dark mode.</p>
         </div>
         <ThemeSegmented />
       </Card>
@@ -187,7 +188,7 @@ function AiCard() {
             <label className="block min-w-[260px] flex-1"><span className="mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-400">Anthropic API key {ai?.source === 'settings' && '(saved; enter a new one to replace it)'}</span>
               <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder="sk-ant-…" autoComplete="off" data-ai-key />
             </label>
-            <Button icon={<KeyRound className="size-4" />} busy={busy === 'save'} disabled={!key.trim()} onClick={() => save({ apiKey: key.trim() }, 'Key saved, encrypted with the macOS Keychain.')} data-ai-save-key>Save key</Button>
+            <Button icon={<KeyRound className="size-4" />} busy={busy === 'save'} disabled={!key.trim()} onClick={() => save({ apiKey: key.trim() }, `Key saved, encrypted with ${keyStore}.`)} data-ai-save-key>Save key</Button>
             {ai?.source === 'settings' && <Button variant="ghost" onClick={() => save({ apiKey: null }, 'Key removed.')}>Remove key</Button>}
             <Button variant="secondary" icon={<PlugZap className="size-4" />} busy={busy === 'test'} onClick={test} data-ai-test>Test</Button>
           </div>

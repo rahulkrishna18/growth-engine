@@ -26,6 +26,7 @@ import {
   insertSession, insertUser, normalizeEmail, setPasswordHash, toPublicUser, touchLogin, touchSession,
 } from '../db/repos/users'
 import { log } from './logger'
+import { THIS_COMPUTER, osOf } from '@shared/platform'
 
 const BCRYPT_COST = 12
 const SESSION_MS = 12 * 60 * 60 * 1000
@@ -100,13 +101,13 @@ export async function signUp(input: { name: string; email: string; password: str
   if (countUsers(db()) === 0) return setupAdmin(input)
   const problem = nameProblem(input.name) || emailProblem(input.email) || passwordProblem(input.password)
   if (problem) return { ok: false, error: problem }
-  if (findUserByEmail(db(), input.email)) return { ok: false, error: 'An account with this email already exists on this Mac. Sign in instead.' }
+  if (findUserByEmail(db(), input.email)) return { ok: false, error: `An account with this email already exists on ${THIS_COMPUTER[osOf(process.platform)]}. Sign in instead.` }
   const hash = await hashPassword(input.password)
   const id = randomUUID()
   try {
     insertUser(db(), { id, email: input.email, name: input.name, passwordHash: hash, role: 'member' })
   } catch {
-    return { ok: false, error: 'An account with this email already exists on this Mac. Sign in instead.' }
+    return { ok: false, error: `An account with this email already exists on ${THIS_COMPUTER[osOf(process.platform)]}. Sign in instead.` }
   }
   logActivity(db(), { userId: id, userName: input.name.trim(), action: 'sign_up', entityType: 'user', entityId: id, detail: 'Created their own member account.' })
   log(`[auth] member signed up: ${normalizeEmail(input.email)}`)
@@ -147,7 +148,7 @@ function startSession(userId: string, remember: boolean): Result<AuthState> {
     remembered = true
   } else rmSync(sessionFile(), { force: true })
   current = { user: toPublicUser(findUserById(db(), userId)!), sessionId, remember: remembered }
-  logActivity(db(), { userId, userName: row.name, action: 'sign_in', detail: remembered ? 'Kept signed in on this Mac.' : undefined })
+  logActivity(db(), { userId, userName: row.name, action: 'sign_in', detail: remembered ? `Kept signed in on ${THIS_COMPUTER[osOf(process.platform)]}.` : undefined })
   log(`[auth] signed in: ${row.email}${remembered ? ' (kept signed in)' : ''}`)
   changed()
   return { ok: true, value: authState() }

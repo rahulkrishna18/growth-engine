@@ -17,6 +17,7 @@ import { Projects } from './screens/Projects'
 import { Reports } from './screens/Reports'
 import { Settings } from './screens/Settings'
 import { UsersScreen } from './screens/Users'
+import { OS, thisComputer } from './lib/platform'
 
 export type Screen = 'dashboard' | 'inbox' | 'projects' | 'compose' | 'search' | 'reports' | 'activity' | 'accounts' | 'users' | 'settings'
 
@@ -54,10 +55,10 @@ function Shell() {
   return (
     <div className="flex h-full">
       {/* Below 1180px wide the sidebar becomes an icon rail; labels move to tooltips. */}
-      <aside className="drag flex w-16 shrink-0 flex-col border-r border-zinc-200 bg-zinc-100/70 px-2 pb-3 pt-12 min-[1180px]:w-60 min-[1180px]:px-3 dark:border-zinc-800 dark:bg-zinc-900/60" data-sidebar>
+      <aside className={cx('drag flex w-16 shrink-0 flex-col border-r border-zinc-200 bg-zinc-100/70 px-2 pb-3 min-[1180px]:w-60 min-[1180px]:px-3 dark:border-zinc-800 dark:bg-zinc-900/60', OS === 'mac' ? 'pt-12' : 'pt-4')} data-sidebar>
         <div className="mb-4 px-2">
           <div className="hidden text-[15px] font-semibold tracking-tight min-[1180px]:block">Growth Engine</div>
-          <div className="hidden text-[11.5px] text-zinc-500 min-[1180px]:block">Desktop · runs on this Mac</div>
+          <div className="hidden text-[11.5px] text-zinc-500 min-[1180px]:block">Desktop · runs on {thisComputer}</div>
           <div className="flex size-8 items-center justify-center rounded-lg bg-indigo-600 text-[12px] font-bold text-white min-[1180px]:hidden" title="Growth Engine">JS</div>
         </div>
         <ProjectSwitcher onManage={() => setScreen('projects')} />

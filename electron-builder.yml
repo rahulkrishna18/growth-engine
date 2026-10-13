@@ -1,7 +1,8 @@
-# macOS packaging. Internal builds: ad-hoc signed (identity "-"), not
-# notarized. For wider distribution set a Developer ID identity, turn on
-# notarize, and ship the automation host as a prebuilt signed helper bundle
-# (README, Distribution).
+# macOS and Windows packaging. Internal builds: macOS ad-hoc signed (identity
+# "-"), not notarized; Windows unsigned. For wider distribution set a
+# Developer ID identity and turn on notarize (macOS), sign with a code-signing
+# certificate (Windows), and ship the automation host as a prebuilt signed
+# helper bundle on macOS (README, Distribution).
 appId: com.growthengine.app
 productName: Growth Engine
 directories:
@@ -12,8 +13,6 @@ files:
   - automation/**
   - package.json
   - "!**/*.map"
-  # better-sqlite3 ships prebuilt binaries for every OS; a Mac build needs only darwin-*.
-  - "!node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node"
   - "!node_modules/better-sqlite3/{src,deps}/**"
 # The automation worker runs as a utilityProcess and Playwright reads its own
 # files at runtime: keep both outside the asar archive.
@@ -23,7 +22,11 @@ asarUnpack:
   - node_modules/playwright-core/**
   - node_modules/better-sqlite3/prebuilds/**
 npmRebuild: false
+# better-sqlite3 ships prebuilt binaries for every OS; each build keeps only its own
+# (platform files are added to the list above).
 mac:
+  files:
+    - "!node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node"
   category: public.app-category.productivity
   target:
     - target: dmg
@@ -33,6 +36,18 @@ mac:
   entitlements: build/entitlements.mac.plist
   entitlementsInherit: build/entitlements.mac.plist
   notarize: false
+win:
+  files:
+    - "!node_modules/better-sqlite3/prebuilds/{darwin,linux,linuxmusl}-*.node"
+  target:
+    - target: nsis
+      arch: [x64]
+# Installer: per user (no administrator rights needed), with a choice of folder.
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  shortcutName: Growth Engine
 electronFuses:
   runAsNode: false
   enableNodeOptionsEnvironmentVariable: false

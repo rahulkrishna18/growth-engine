@@ -4,6 +4,7 @@ import type { PublicUser, Role } from '@shared/types'
 import { Badge, Button, Card, Field, Input, Notice, PageHeader, Select } from '../components/ui'
 import { timeAgo } from '../lib/format'
 import { useStore } from '../lib/store'
+import { thisComputer } from '../lib/platform'
 
 // Administrators only (the main process checks this too).
 export function UsersScreen() {
@@ -33,7 +34,7 @@ export function UsersScreen() {
 
   return (
     <div>
-      <PageHeader title="Users" subtitle="People who can sign in to this app on this Mac. Each sees their own projects and activity; administrators see everything."
+      <PageHeader title="Users" subtitle={`People who can sign in to this app on ${thisComputer}. Each sees their own projects and activity; administrators see everything.`}
         actions={<Button icon={<UserPlus className="size-4" />} onClick={() => setAdding(true)} data-add-user>Add person</Button>} />
       {adding && <AddUser onDone={(added) => { setAdding(false); if (added) { setMessage({ tone: 'ok', text: `${added.name} can now sign in.` }); load() } }} />}
       {message && <div className="mb-4"><Notice tone={message.tone}>{message.text}</Notice></div>}
@@ -75,7 +76,7 @@ export function UsersScreen() {
           </tbody>
         </table>
       </Card>
-      <p className="mt-3 text-[12px] text-zinc-500">People are switched off rather than deleted, so their history and reports stay complete. Social accounts (Accounts page) are shared by everyone on this Mac for now.</p>
+      <p className="mt-3 text-[12px] text-zinc-500">People are switched off rather than deleted, so their history and reports stay complete. Social accounts (Accounts page) are shared by everyone on {thisComputer} for now.</p>
     </div>
   )
 }

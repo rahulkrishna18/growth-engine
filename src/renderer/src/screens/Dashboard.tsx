@@ -7,6 +7,7 @@ import { plural, problemsText } from '@shared/report-labels'
 import { ActionRow, ChartKey, DayChart, GroupBars, Tile, Trend } from '../components/ReportParts'
 import { Button, Card, EmptyState, Notice, PageHeader, Segmented, Select } from '../components/ui'
 import { useStore } from '../lib/store'
+import { thisComputer } from '../lib/platform'
 
 export function Dashboard({ visible, onOpen }: { visible: boolean; onOpen(screen: 'inbox' | 'reports' | 'projects'): void }) {
   const { projects, jobs, auth } = useStore()
@@ -32,7 +33,7 @@ export function Dashboard({ visible, onOpen }: { visible: boolean; onOpen(screen
   const handWritten = c ? Math.max(0, c.comments + c.posts - c.fromAi) : 0
   return (
     <div>
-      <PageHeader title="Dashboard" subtitle={isAdmin ? 'The last 30 days, for everyone using the app on this Mac.' : 'Your last 30 days.'}
+      <PageHeader title="Dashboard" subtitle={isAdmin ? `The last 30 days, for everyone using the app on ${thisComputer}.` : 'Your last 30 days.'}
         actions={
           <div className="flex items-center gap-2">
             <Select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="w-52" data-dashboard-project>
