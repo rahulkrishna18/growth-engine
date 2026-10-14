@@ -3,6 +3,7 @@
 // findRedditPost reports failed Reddit requests instead of "not found".
 const social = require('../vendor/browser.js');
 const redditSession = require('./reddit-session');
+const engagementCollectors = require('../vendor/engagement.js');
 
 const { fail, LABEL } = redditSession;
 const statePath = process.env.SOCIAL_SESSION_STATE;
@@ -47,6 +48,16 @@ module.exports = function commandsFor({ platform, electron }) {
       const page = await context.newPage();
       await page.goto('https://www.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 30000 }).catch(() => null);
       return await page.evaluate(fn, arg);
+    } finally { await browser.close().catch(() => {}); }
+  }
+
+  // Runs fn in a fresh page of this platform's session (a hidden window).
+  async function onPage(fn) {
+    const { chromium } = require('playwright');
+    const browser = await chromium.launch({ headless: false });
+    try {
+      const page = await (await browser.newContext()).newPage();
+      return await fn(page);
     } finally { await browser.close().catch(() => {}); }
   }
 
@@ -219,6 +230,26 @@ module.exports = function commandsFor({ platform, electron }) {
       }, { community, wanted, since });
       if (!r.found && !r.answered) fail(`Reddit did not answer the lookup (${r.failures.join('; ')}).`, 'REDDIT_CHECK_FAILED');
       return r;
+    },
+
+    // Analytics (read-only, background): engagement on our own posts and
+    // comments. `limit` is how many page loads (LinkedIn, X) or API requests
+    // (Reddit) this job may use; the app keeps the daily budget.
+    async engagement({ items = [], limit = 5 }) {
+      const list = (Array.isArray(items) ? items : []).filter((i) => i && i.key && i.externalId && i.pageUrl);
+      if (!list.length) return { results: [], used: 0 };
+      await requireSession(platform);
+      return onPage((page) => (platform === 'x' ? engagementCollectors.collectX(page, list, limit)
+        : platform === 'linkedin' ? engagementCollectors.collectLinkedIn(page, list, limit)
+        : engagementCollectors.collectReddit(page, list, limit)));
+    },
+
+    // Analytics: an older comment of ours (posted before comment IDs were
+    // saved), by its exact text and our account. Only a single match counts.
+    async findComment({ postUrl, text }) {
+      if (!postUrl || !String(text || '').trim()) fail('A post link and the comment text are needed.', 'BAD_INPUT');
+      await requireSession(platform);
+      return onPage((page) => engagementCollectors.findComment(platform, page, { postUrl, text: String(text) }));
     },
 
     // Health check (the POC's feasibility run, for this platform): is the

@@ -28,9 +28,14 @@ mac:
   files:
     - "!node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node"
   category: public.app-category.productivity
+  # e.g. Growth Engine-0.1.0-mac-arm64.dmg, …-mac-x64.dmg
+  artifactName: "${productName}-${version}-mac-${arch}.${ext}"
+  # One installer per chip: arm64 (Apple Silicon, M1 and later) and x64 (Intel).
   target:
     - target: dmg
+      arch: [arm64, x64]
     - target: zip
+      arch: [arm64, x64]
   identity: "-"
   hardenedRuntime: true
   entitlements: build/entitlements.mac.plist
@@ -42,6 +47,7 @@ win:
   target:
     - target: nsis
       arch: [x64]
+  artifactName: "${productName}-${version}-windows-${arch}-setup.${ext}"
 # Installer: per user (no administrator rights needed), with a choice of folder.
 nsis:
   oneClick: false

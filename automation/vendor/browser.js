@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { strictRelevance } = require('./relevance');
+const engagement = require('./engagement');
 
 const statePath = process.env.SOCIAL_SESSION_STATE || path.join(__dirname, '..', 'data', '.social-session.json');
 let playwright;
@@ -1602,7 +1603,11 @@ async function deleteLinkedInPost(url, expectedText = '') {
   try {
     const article = await linkedInPostArticle(page, url, expectedText);
     if (expectedText && !linkedInTextContains(await article.innerText(), expectedText)) throw new Error('The live LinkedIn post no longer matches the saved content. Nothing was deleted.');
-    await article.getByRole('button', { name: /more actions/i }).click({ timeout: 15000 });
+    // LinkedIn's current layout: "Open control menu for post by …" (older: "More actions").
+    const menu = article.locator('button[aria-label^="Open control menu"], button[aria-label*="more actions" i]').first();
+    await menu.waitFor({ state: 'visible', timeout: 20000 });
+    await menu.locator('[data-dynamic-icon-loading]').waitFor({ state: 'hidden', timeout: 20000 }).catch(() => {});
+    await menu.click({ timeout: 15000 });
     await page.getByText(/^delete post$/i).last().click({ timeout: 15000 });
     await page.getByRole('button', { name: /^delete$/i }).last().click({ timeout: 15000 }); await page.waitForTimeout(1500);
     if (await page.locator(LINKEDIN_POST_CARD).filter({ hasText: linkedInTextPattern(expectedText) }).first().isVisible().catch(() => false)) throw new Error('LinkedIn still shows the post after deletion.');
@@ -1617,11 +1622,18 @@ async function comment(platform, url, commentText) {
   const seconds = () => Math.round((Date.now() - started) / 100) / 10;
   const ctx = await browser(); const page = await ctx.newPage();
   let opened = 0; let submitted = 0;
+  // Analytics: the new comment's own ID is read after posting (see
+  // commentIdentity). LinkedIn needs our profile for that (cached).
+  const profile = platform === 'linkedin' ? await engagement.linkedInProfileId(page).catch(() => '') : '';
+  const created = [];
+  const onCreated = (response) => { if (isXCreateTweetResponse(response)) response.json().then((b) => created.push(b)).catch(() => {}); };
+  if (platform === 'x') page.on('response', onCreated);
   try {
     await page.goto(url, { waitUntil: platform === 'linkedin' ? 'domcontentloaded' : 'commit', timeout: 45000 });
     opened = seconds();
     const visibleCount = async () => page.getByText(commentText.trim()).evaluateAll((nodes) => nodes.filter((node) => node.checkVisibility() && !node.closest('[contenteditable="true"], .ql-clipboard, shreddit-comment-composer, comment-composer-host')).length).catch(() => 0);
     const before = await visibleCount();
+    const earlier = await existingCommentIds(platform, page, url, commentText, profile).catch(() => []);
     if (platform === 'reddit') {
       const go = page.getByRole('button', { name: /go to comments/i }).first(); if (await go.isVisible().catch(() => false)) await go.click();
       const editor = page.locator('[contenteditable="true"][role="textbox"][aria-placeholder="Join the conversation"]:visible, textarea[placeholder="Join the conversation"]:visible').first();
@@ -1660,16 +1672,70 @@ async function comment(platform, url, commentText) {
       await page.waitForTimeout(250);
       if (await visibleCount() > before) {
         console.log(`[${platform} comment] post opened in ${opened}s, submitted at ${submitted}s, visible at ${seconds()}s`);
-        return { ok: true, verified: true };
+        // Best effort, never fails the posted comment.
+        const identity = await commentIdentity(platform, page, { url, text: commentText, profile, earlier, created }).catch(() => null);
+        if (identity) console.log(`[${platform} comment] comment ID ${identity.commentId}`);
+        else console.log(`[${platform} comment] comment ID not found for sure; analytics will look for it later`);
+        return { ok: true, verified: true, ...(identity || {}) };
       }
     }
     const label = platform === 'linkedin' ? 'LinkedIn' : platform === 'reddit' ? 'Reddit' : 'X';
     console.log(`[${platform} comment] post opened in ${opened}s, submitted at ${submitted}s, not visible by ${seconds()}s`);
     throw new Error(`${label} did not render the new comment after submission; it was not marked as posted.`);
   } finally {
+    page.off('response', onCreated);
     // Report the result right away; saving the session and closing the
     // window happen after it.
     saveSession().catch(() => {}).finally(() => page.close().catch(() => {}));
   }
+}
+
+// Analytics: our comments with this text that were already there before
+// posting, so an identical earlier comment is never taken for the new one.
+async function existingCommentIds(platform, page, url, text, profile) {
+  if (platform === 'linkedin') return profile ? engagement.findLinkedInComments(page, { text, profile }) : [];
+  if (platform === 'reddit') {
+    const post = (/\/comments\/([a-z0-9]+)/i.exec(url) || [])[1];
+    const user = await engagement.redditUser(page);
+    if (!post || !user) return [];
+    const tree = await engagement.redditGet(page, `/comments/${post}.json?raw_json=1&limit=500&sort=new`);
+    return engagement.findRedditComments(tree.body, { text, user }).map((c) => c.id);
+  }
+  return [];
+}
+
+// The new comment's own ID and link: our account, the exact text, not one of
+// the earlier ones, and exactly one match. X: from X's own reply response.
+async function commentIdentity(platform, page, { url, text, profile, earlier, created }) {
+  if (platform === 'x') {
+    const parentId = xStatusId(url);
+    for (let i = 0; i < 12 && !created.length; i += 1) await page.waitForTimeout(250);
+    const tweets = new Map();
+    for (const body of created) engagement.xTweetsFromPayload(body, tweets);
+    const handle = await engagement.xHandle(page).catch(() => '');
+    const m = engagement.findXReply(tweets, { text, handle, parentId });
+    return m.length === 1 ? { commentId: `x:${m[0].id}`, commentUrl: `https://x.com/${handle}/status/${m[0].id}` } : null;
+  }
+  if (platform === 'linkedin') {
+    if (!profile) return null;
+    for (let i = 0; i < 8; i += 1) {
+      const fresh = (await engagement.findLinkedInComments(page, { text, profile })).filter((u) => !earlier.includes(u));
+      if (fresh.length === 1) return { commentId: fresh[0], commentUrl: engagement.linkedInCommentUrl(fresh[0]) };
+      if (fresh.length > 1) return null;
+      await page.waitForTimeout(500);
+    }
+    return null;
+  }
+  const post = (/\/comments\/([a-z0-9]+)/i.exec(url) || [])[1];
+  const user = await engagement.redditUser(page);
+  if (!post || !user) return null;
+  for (let i = 0; i < 3; i += 1) {
+    const tree = await engagement.redditGet(page, `/comments/${post}.json?raw_json=1&limit=500&sort=new`);
+    const fresh = engagement.findRedditComments(tree.body, { text, user, exclude: earlier });
+    if (fresh.length === 1) return { commentId: fresh[0].id, commentUrl: fresh[0].url };
+    if (fresh.length > 1) return null;
+    await page.waitForTimeout(1500);
+  }
+  return null;
 }
 module.exports = { connect, logout, cleanupPersistentPages, closeCdpPageTargets, connectOverCdp, platformFromUrl, redditSearch, linkedInSearch, linkedInSearchMany, xSearch, collectScrollPasses, runLinkedInQueries, linkedInProfile, linkedInPermalinksFromPayload, openLinkedInSearch, buildLinkedInSearchUrl, buildRedditSearchUrl, buildXSearchUrl, expandXPostText, xDetailPostText, hydrateXPostBodies, collectXNoteTweetTexts, captureXSearchTexts, extractXArticles, xStatusId, linkedInUrl, xPostUrl, redditPostUrl, comment, commentLengthLimit, xReplyEditor, submitXReply, xPostComposerEditor, submitXPost, createdTweetFromPayload, verifyXPublishedPost, deleteXPost, publishXPost, publishRedditPost, deleteRedditPost, publishLinkedInPost, editLinkedInPost, deleteLinkedInPost, strict, status, connectionStatus, connectionsFromCookies, redditSessionFromHtml, verifiedConnections, verifyConnection, cdpEndpoint };

@@ -122,7 +122,7 @@ export function Inbox({ onOpenProjects }: { onOpenProjects(): void }) {
           {query || platforms.length || range !== 'any' || aiFilter !== 'any' || status !== 'new' ? 'Change the search or filters above.' : 'Use “Find new posts” to search the platforms this project is set up for.'}
         </EmptyState>
       )}
-      <div className="grid gap-4" data-inbox-list>
+      <div className="grid grid-cols-1 gap-4" data-inbox-list>
         {data?.items.map((post) => (
           <PostCard key={post.id} post={post} onStatus={async (s) => { const r = await window.jsd.posts.setStatus(post.id, s); if (r.ok) { load(); reloadProjects() } }} />
         ))}

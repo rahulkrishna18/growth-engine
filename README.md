@@ -42,7 +42,8 @@ own is planned, as is a central (organisation or individual) login.
 | **Dashboard** | The first screen: the last 7 or 30 days of one project or all (comments, posts, posts found, AI drafts used and edited, with the change against the 7 days before), a daily chart, bars per platform and project, how many AI drafts were posted as written or edited, what is waiting in the inbox, and the latest actions with their details. |
 | **Inbox** | The current project's discovered posts. **Find new posts** searches the project's platforms. Search (full text), platform and status filters with counts, found-within range, AI filter (with or without an AI draft, strong / moderate or strong / weak fit, drafts that mention the project), sorting (newest found, newest posted, most engagement, best fit by the AI's score), pages of 10/20/50. Each card: cleaned text with See more/See less, original post time (approximate where the site only says "16h") and when it was found, likes/comments/reposts/views where the platform shows them ("—" when it does not), the project keywords it matched, your earlier replies, Reply and Dismiss/Restore, and the AI reply tools (see AI below). |
 | **Projects** | Create, edit and delete projects: name, description, context and brand rules (the only facts AI may use), automatic AI suggestions on/off, keyword groups, exclusions, strict or broad matching, and per platform: on/off, search phrases, filters. Deleting hides a project; its posts, comments and reports are kept. |
-| **Quick search** | Search a platform without saving results (the earlier Discover screen), with the same cleaning and counts as the Inbox. |
+| **Quick search** | Search a platform without saving results (the earlier Discover screen), with the same cleaning and counts as the Inbox. **Suggest a reply** and **Why this post?** on a result keep that one post in the current project's Inbox and open the Inbox's reply panel there (AI drafts, versions, tracked reply). |
+| **Analytics** | Engagement on your own published posts and comments, one day at a time (the day they were published, today by default): **Check** reads that day's posts and comments (likes/reactions, replies, reposts and views where the platform gives them, N/A otherwise), only when clicked, with daily limits per platform; there are no automatic background checks. Totals, breakdowns by platform, project and type, and each post or comment with its trend and readings. See [docs/ANALYTICS.md](docs/ANALYTICS.md). |
 | **Reports** | What was posted, edited and deleted in a date range, saved as CSV or PDF (see Reports below). |
 | **Accounts** | Connect LinkedIn, Reddit and X. A sign-in window of the app opens; sign in with your password ("Continue with Google/Apple" may not work there). It closes by itself once you're in. Status is checked at start-up and every 30 minutes. |
 | **Compose** | Choose the project the post is for. **Draft with AI** writes a first draft from a brief into the editor. LinkedIn and X: the app publishes, verifies, and can edit (LinkedIn) or delete the post. Reddit: see below. |
@@ -183,9 +184,16 @@ publish and delete a LinkedIn and an X post, and post one Reddit draft.
 ## Package
 
 ```
-npm run dist:mac   # dist/: .dmg and .zip, ad-hoc signed, not notarized
-npm run dist:win   # dist/: Growth Engine Setup <version>.exe, unsigned (build on Windows)
+npm run dist:mac   # dist/: …-mac-arm64.dmg (Apple Silicon) and …-mac-x64.dmg (Intel), plus .zip; ad-hoc signed, not notarized
+npm run dist:win   # dist/: …-windows-x64-setup.exe, unsigned
 ```
+
+**Icons and logo.** The logos are in `build/brand/` (light, dark, colour).
+`python3 scripts/make-brand-assets.py` (Pillow; macOS for `.icns`) makes the
+app icon — the infinity mark on a white rounded square — as `build/icon.icns`,
+`build/icon.ico` and `build/icon.png`, the Windows tray icon, and the trimmed
+logos the app shows (`src/renderer/src/assets/brand/`: the light logo in light
+mode, the dark one in dark mode, the infinity mark in the narrow sidebar).
 
 **Windows.** Build on a Windows PC (or a Windows CI runner) with `npm run
 dist:win`. A Mac can also build the installer, without setting the program

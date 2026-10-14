@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react'
-import { ExternalLink, MessageSquare, Search, Send } from 'lucide-react'
-import { PLATFORMS, PLATFORM_LABEL, type FoundPost, type Platform } from '@shared/types'
+import { ExternalLink, Lightbulb, MessageSquare, Search, Send, Sparkles } from 'lucide-react'
+import { PLATFORMS, PLATFORM_LABEL, type DiscoveredPost, type FoundPost, type Platform } from '@shared/types'
 import { normalizeFoundPost, type RawFoundPost } from '@shared/normalize'
 import { Engagement, ExpandableText } from '../components/PostCard'
+import { ReplyPanel } from '../components/ReplyPanel'
 import { Badge, Button, Card, EmptyState, Field, Input, Notice, PageHeader, PlatformMark, Segmented, Select, Textarea, cx } from '../components/ui'
 import { outcomeError, when } from '../lib/format'
 import { useStore } from '../lib/store'
@@ -39,7 +40,7 @@ export function Discover() {
 
   return (
     <div>
-      <PageHeader title="Quick search" subtitle="Search without saving the results. To keep posts and track replies, run a project from its Inbox." />
+      <PageHeader title="Quick search" subtitle="Search without saving the results. Suggest a reply or Why this post? keeps that one post in the current project's Inbox, so its AI drafts and your reply are tracked." />
       <Card className="mb-6">
         <form onSubmit={(e) => { e.preventDefault(); search() }} className="grid gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -73,7 +74,7 @@ export function Discover() {
       )}
       {results && results.posts.length === 0 && <EmptyState icon={<Search className="size-6" />} title="No posts matched">Try other phrases, or remove the "must contain" groups.</EmptyState>}
       {!results && !error && <EmptyState icon={<Search className="size-6" />} title="No search yet">Pick a platform, enter phrases and search. Results show the author, date, link and full text.</EmptyState>}
-      <div className="grid gap-4">
+      <div className="grid grid-cols-1 gap-4">
         {results?.posts.map((post) => <PostCard key={post.url} post={post} />)}
       </div>
     </div>
@@ -87,10 +88,30 @@ function PostCard({ post: found }: { post: FoundPost }) {
     const clean = normalizeFoundPost(found as unknown as RawFoundPost, Date.now())
     return { ...found, title: clean.title, body: clean.body, counts: clean.counts }
   }, [found])
+  const { currentProject, ai, auth } = useStore()
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
   const limit = COMMENT_LIMIT[post.platform]
+  // AI drafts need the post kept in a project: the current one (its facts and
+  // brand rules guide the AI). Then the Inbox's reply panel takes over here.
+  const [kept, setKept] = useState<{ post: DiscoveredPost; start: 'suggest' | 'why'; project: string } | null>(null)
+  const [saving, setSaving] = useState(false)
+  const aiReady = !!ai?.configured
+  const notReady = !currentProject ? 'Choose or create a project first (sidebar).' : auth?.user?.role === 'admin' ? 'Add the AI key in Settings → AI first.' : 'AI is not set up yet; ask an administrator.'
+  const keep = async (start: 'suggest' | 'why') => {
+    if (!currentProject) return
+    setSaving(true); setStatus(null)
+    const r = await window.jsd.posts.saveFound(currentProject.id, found)
+    setSaving(false)
+    if (r.ok) setKept({ post: r.value, start, project: currentProject.name })
+    else setStatus({ tone: 'bad', text: r.error })
+  }
+  const setPostStatus = async (s: DiscoveredPost['status']) => {
+    if (!kept) return
+    const r = await window.jsd.posts.setStatus(kept.post.id, s)
+    if (r.ok) setKept({ ...kept, post: r.value })
+  }
 
   const reply = async () => {
     const comment = text.trim()
@@ -118,7 +139,18 @@ function PostCard({ post: found }: { post: FoundPost }) {
       {post.title && <h3 className="selectable mb-1 text-[14.5px] font-semibold">{post.title}</h3>}
       <ExpandableText text={post.body} lines={4} />
       <div className="mt-2"><Engagement platform={post.platform} counts={post.counts} /></div>
-      <div className="mt-4 flex items-start gap-2">
+      {kept ? (
+        <div className="-mx-5 -mb-5 mt-4" data-quick-kept>
+          <div className="border-t border-zinc-100 px-5 pt-3 text-[12px] text-zinc-500 dark:border-zinc-800">Saved to the {kept.project} Inbox, with its AI drafts and your reply.</div>
+          <ReplyPanel post={kept.post} start={kept.start} onStatus={setPostStatus} />
+        </div>
+      ) : <>
+      <div className="mt-4 flex flex-wrap items-center gap-2">
+        <Button icon={<Sparkles className="size-4" />} busy={saving} disabled={!aiReady || !currentProject || saving} title={aiReady && currentProject ? `Draft a reply (keeps this post in the ${currentProject.name} Inbox)` : notReady} onClick={() => keep('suggest')} data-quick-suggest>Suggest a reply</Button>
+        <Button variant="secondary" icon={<Lightbulb className="size-4" />} disabled={!aiReady || !currentProject || saving} title={aiReady && currentProject ? 'Why this post fits the project' : notReady} onClick={() => keep('why')} data-quick-why>Why this post?</Button>
+        {currentProject && <span className="text-[12px] text-zinc-500">for {currentProject.name}</span>}
+      </div>
+      <div className="mt-3 flex items-start gap-2">
         <Textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a reply…" />
         <Button onClick={reply} busy={busy} disabled={!text.trim() || (limit !== undefined && text.length > limit)} icon={<Send className="size-4" />}>Reply</Button>
       </div>
@@ -126,6 +158,7 @@ function PostCard({ post: found }: { post: FoundPost }) {
         {limit !== undefined && <span className={cx('text-zinc-400', text.length > limit && 'text-red-500')}>{text.length}/{limit}</span>}
         {status && <span className={status.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}><MessageSquare className="mr-1 inline size-3.5" />{status.text}</span>}
       </div>
+      </>}
     </Card>
   )
 }

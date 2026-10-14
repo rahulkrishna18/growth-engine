@@ -3,15 +3,15 @@
 // opens the window again, and its menu quits the app.
 import { Menu, Tray, nativeImage } from 'electron'
 
-// 32x32 PNG: the app's "J" on indigo.
-const ICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAYAAABzenr0AAAAc0lEQVR4nO3XOwoAIQxFUVdn6/4X4Dq0ExSRJJgP+gKWM/cUaZLSMiXXpvnWnmn8iLCKbxHW8QnhFR8IACQfUQYA0x0AAAAAAHgbQPn5fwDKXN0BrThrCTXiLAAFwY2zASeEJC4C3H7+h0mI0yzEcep1nnc8xl/oWCsJkwAAAABJRU5ErkJggg=='
+// The Growth Engine infinity mark (scripts/make-brand-assets.py).
+import trayIcon from '../assets/tray.png?asset'
 
 let tray: Tray | null = null
 let told = false
 
 export function createTray(open: () => void, quit: () => void): void {
   if (tray) return
-  tray = new Tray(nativeImage.createFromDataURL(ICON))
+  tray = new Tray(nativeImage.createFromPath(trayIcon).resize({ width: 16, height: 16, quality: 'best' }))
   tray.setToolTip('Growth Engine')
   tray.setContextMenu(Menu.buildFromTemplate([
     { label: 'Open Growth Engine', click: open },

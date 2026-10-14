@@ -116,7 +116,7 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
           {post.myComments.map((c, i) => (
             <li key={i} className="flex gap-2 text-[12.5px]">
               <Badge tone={c.status === 'posted' ? 'ok' : 'bad'}>{c.status === 'posted' ? 'You replied' : 'Failed'}</Badge>
-              <span className="selectable min-w-0 flex-1 text-zinc-600 dark:text-zinc-400">{c.text}</span>
+              <span className="selectable min-w-0 flex-1 [overflow-wrap:anywhere] text-zinc-600 dark:text-zinc-400">{c.text}</span>
               <span className="shrink-0 text-zinc-400">{c.edited === true ? 'edited AI draft' : c.edited === false ? 'AI draft' : ''}</span>
             </li>
           ))}
@@ -159,7 +159,7 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
         </div>
       )}
 
-      <div className="flex items-start gap-2">
+      <div className="flex min-w-0 items-start gap-2">
         <Textarea rows={shown ? 4 : 2} value={text} onChange={(e) => setText(e.target.value)} placeholder={shown ? '' : 'Write a reply, or let AI suggest one…'} data-reply />
         <div className="flex flex-col gap-2">
           <Button onClick={reply} busy={busy === 'post'} disabled={!text.trim() || text.length > limit || !!busy} icon={<Send className="size-4" />} data-post-reply>Reply</Button>

@@ -13,7 +13,7 @@
     "build": "electron-vite build",
     "start": "node scripts/electron-vite.mjs preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
-    "test": "npm run test:unit && npm run build && node test/e2e.mjs && node test/e2e-data.mjs && node test/e2e-users-projects.mjs && node test/e2e-ai.mjs && node test/e2e-reports.mjs",
+    "test": "npm run test:unit && npm run build && node test/e2e.mjs && node test/e2e-data.mjs && node test/e2e-users-projects.mjs && node test/e2e-ai.mjs && node test/e2e-reports.mjs && node test/e2e-analytics.mjs",
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:win": "npm run build && electron-builder --win --x64",
     "test:unit": "vitest run"

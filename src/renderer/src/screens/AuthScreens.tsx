@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { LogIn, ShieldCheck, UserPlus } from 'lucide-react'
 import { Button, Field, Input, Notice } from '../components/ui'
+import { GrowthEngineLogo } from '../components/Brand'
 import { ThemeCycleButton } from '../components/ThemeControl'
 import { useStore } from '../lib/store'
 import { thisComputer } from '../lib/platform'
@@ -10,7 +11,7 @@ function AuthFrame({ title, subtitle, children }: { title: string; subtitle: str
     <div className="drag flex h-full items-center justify-center bg-gradient-to-br from-zinc-50 via-white to-indigo-50 px-4 dark:from-zinc-950 dark:via-zinc-950 dark:to-indigo-950/40">
       <div className="no-drag w-full max-w-sm">
         <div className="mb-6 text-center">
-          <div className="mx-auto mb-3 flex size-11 items-center justify-center rounded-xl bg-indigo-600 text-[15px] font-bold text-white shadow-sm">J</div>
+          <div className="mx-auto mb-4 flex justify-center"><GrowthEngineLogo className="w-56" /></div>
           <h1 className="text-[20px] font-semibold tracking-tight">{title}</h1>
           <p className="mt-1 text-[13px] text-zinc-500">{subtitle}</p>
         </div>

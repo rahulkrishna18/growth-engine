@@ -119,7 +119,9 @@ try {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?)`)
     for (let i = 0; i < 25; i += 1) {
       const platform = i < 10 ? 'linkedin' : i < 20 ? 'reddit' : 'x'
-      const body = i === 0 ? long : i === 1 ? 'Comparing Zendesk and Freshdesk for a team of five.' : `Post ${i} about a helpdesk backlog.`
+      // Post 2: a long paragraph on one line (Reddit posts often are) and a very
+      // long unbroken link; neither may widen the inbox past the window.
+      const body = i === 0 ? long : i === 1 ? 'Comparing Zendesk and Freshdesk for a team of five.' : i === 2 ? `Post 2 about a helpdesk backlog. ${'We triage every ticket by hand before answering it. '.repeat(40)}https://example.com/${'x'.repeat(600)}` : `Post ${i} about a helpdesk backlog.`
       ins.run(randomUUID(), owner, project.id, platform, `${platform}:${i}`, `https://example.com/${platform}/${i}`, platform === 'reddit' ? `Reddit title ${i}` : '',
         body, `Author ${i}`, platform === 'linkedin' ? 'Head of Support' : '', platform === 'reddit' ? 'sysadmin' : '', now - (i + 1) * 3_600_000, platform === 'linkedin' ? 1 : 0, platform === 'linkedin' ? `${i + 1}h` : '',
         now - i * 60_000, now - i * 60_000, i % 2 ? null : i * 3, i % 2 ? null : i, null, platform === 'x' ? 100 + i : null, JSON.stringify([['helpdesk'], ['backlog']]), `hash-${i}`, now, now)
@@ -132,8 +134,11 @@ try {
   await win.click('[data-next-page]')
   const secondPage = await until(async () => { const t = await win.textContent('[data-page-info]'); return /21–25 of 25/.test(t) ? t : null }, 10000)
   record('P6', 'Inbox pages through stored posts (20 per page)', !!firstPage && !!secondPage, { firstPage, secondPage })
-  await win.click('[data-prev-page]')
+  await win.click('[data-prev-page]')   // back to page 1, where post 2 is
   await until(async () => /1–20 of 25/.test(await win.textContent('[data-page-info]')), 10000)
+  await sleep(500)
+  const overflow = await win.evaluate(() => { const m = document.querySelector('main'); return { scroll: m.scrollWidth, client: m.clientWidth } })
+  record('P6a', 'Inbox fits the window: a long one-line paragraph or link wraps instead of adding a horizontal scroll bar', overflow.scroll <= overflow.client, overflow)
 
   const card0 = win.locator('[data-post]').first()
   const counts = await card0.locator('[data-count]').allTextContents()

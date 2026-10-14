@@ -32,6 +32,9 @@ function record(job: Job): void {
       userId: job.userId ?? null, projectId: job.projectId ?? post?.project_id ?? null, postId: post ? post.id : null, platform,
       postUrl: str(job.args.url), text: str(job.args.text), status: ok ? 'posted' : 'failed', jobId: job.id, error: job.error, at,
       suggestionId: suggestion ? suggestion.id : null, edited: suggestion ? str(job.args.text).trim() !== (suggestion.comment || '').trim() : null,
+      // Analytics: the comment's own ID and link, when found right after posting.
+      externalId: ok ? str((job.result as { commentId?: unknown } | undefined)?.commentId) || null : null,
+      commentUrl: ok ? str((job.result as { commentUrl?: unknown } | undefined)?.commentUrl) || null : null,
     })
     if (added && post && ok) setPostStatus(db(), post.id, 'commented')
     if (added && post) postEvents.emit('changed', post.project_id)

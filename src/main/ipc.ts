@@ -16,7 +16,7 @@ import { accounts } from './services/accounts'
 import { getTheme, setTheme } from './services/appearance'
 import { AuthError, authState, changeOwnPassword, currentUser, onAuthChange, requireAdmin, requireUser, setupAdmin, signIn, signOut, signUp } from './services/auth'
 import { locateChrome } from './services/chrome'
-import { discoverProject, postEvents } from './services/discovery'
+import { discoverProject, postEvents, saveFoundPost } from './services/discovery'
 import { jobQueue } from './services/job-queue'
 import { onLog, recentLogs } from './services/logger'
 import { createProject, currentProjectId, deleteProject, listProjects, projectEvents, projectFor, setCurrentProject, updateProject } from './services/projects'
@@ -24,8 +24,10 @@ import { redditPosts } from './services/reddit-posts'
 import { createUser, listUsers, resetPassword, updateUser } from './services/users'
 import { getSuggestion, usageSince } from './db/repos/ai'
 import { rangeText } from '@shared/report-labels'
-import type { ReportFormat, ReportQuery } from '@shared/types'
+import type { AnalyticsCheckState, AnalyticsQuery, AnalyticsSettings, FoundPost, ReportFormat, ReportQuery } from '@shared/types'
 import { buildDashboard, buildReport } from './services/reports'
+import { analyticsItem, buildAnalytics } from './services/analytics'
+import { analyticsEvents, analyticsSettings, checkDay, checkState, estimateDay, limitsStatus, refreshTarget, saveAnalyticsSettings } from './services/engagement'
 import { saveReport } from './services/report-export'
 import { aiStatusBase, saveApiKey, saveModel } from './services/ai/config'
 import { testAi } from './services/ai/client'
@@ -57,6 +59,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   redditPosts().on('post', (post: RedditPost) => { const u = currentUser(); if (u && redditVisible(u)(post)) send('reddit', post) })
   projectEvents.on('changed', () => { if (currentUser()) send('projects', null) })
   postEvents.on('changed', (projectId: string) => { const u = currentUser(); if (u && projectFor(u, projectId)) send('posts', projectId) })
+  analyticsEvents.on('changed', () => { if (currentUser()) send('analytics', null) })
+  analyticsEvents.on('check', (state: AnalyticsCheckState | null) => { if (currentUser()) send('analyticsCheck', state) })
   onLog((line) => { if (currentUser()?.role === 'admin') send('log', line) })
 
   // Every handler below needs a signed-in person (AuthError otherwise).
@@ -131,6 +135,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
       label: `Comment on ${row.author || row.platform}: ${(row.title || row.body).slice(0, 50)}`, args: { url: row.url, text: comment, postId: row.id, ...(suggestionId ? { suggestionId: String(suggestionId) } : {}) },
     })
   })
+  handle(IPC.postsSaveFound, (u, projectId: string, post: FoundPost) => saveFoundPost(u, String(projectId), (post || {}) as never))
   handle(IPC.discoveryRun, (u, projectId: string, platforms?: Platform[]) => discoverProject(u, String(projectId), Array.isArray(platforms) ? platforms.filter(isPlatform) : undefined))
 
   // ---- AI (drafts only: nothing is published without the person) ----
@@ -170,6 +175,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     return { ok: true, value: { path: saved.value.path, actions: report.value.rows.length } }
   })
   handle(IPC.dashboardGet, (u, projectId: string | null) => buildDashboard(db(), u, projectId ? String(projectId) : null))
+  // ---- analytics (members: their own; administrators: everyone's) ----
+  handle(IPC.analyticsGet, (u, query: AnalyticsQuery) => buildAnalytics(db(), u, query || {}, limitsStatus()))
+  handle(IPC.analyticsItem, (u, id: string) => analyticsItem(db(), u, String(id)))
+  handle(IPC.analyticsRefresh, (u, id: string) => refreshTarget(u, String(id)))
+  handle(IPC.analyticsCheckDay, (u, day: { day: string; from: number; to: number; force?: boolean }) => checkDay(u, day || { day: '', from: 0, to: 0 }))
+  handle(IPC.analyticsCheckState, () => checkState())
+  handle(IPC.analyticsEstimateDay, (u, day: { from: number; to: number }) => estimateDay(u, day || { from: 0, to: 0 }))
+  handle(IPC.analyticsSettings, () => analyticsSettings())
+  handle(IPC.analyticsSaveSettings, (u, settings: Partial<AnalyticsSettings>) => { requireAdmin(); return saveAnalyticsSettings(u, settings || {}) })
   handle(IPC.showFile, (_u, path: string) => { if (savedFiles.has(String(path))) shell.showItemInFolder(String(path)) })
 
   // ---- jobs ----

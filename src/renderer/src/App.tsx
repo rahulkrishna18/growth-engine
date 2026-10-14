@@ -1,12 +1,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Activity as ActivityIcon, FileBarChart, FolderKanban, Inbox as InboxIcon, LayoutDashboard, LogOut, Search, Settings as SettingsIcon, SquarePen, UserCog, Users } from 'lucide-react'
+import { Activity as ActivityIcon, BarChart3, FileBarChart, FolderKanban, Inbox as InboxIcon, LayoutDashboard, LogOut, Search, Settings as SettingsIcon, SquarePen, UserCog, Users } from 'lucide-react'
 import { PLATFORMS, PLATFORM_LABEL } from '@shared/types'
+import { GrowthEngineLogo, GrowthEngineMark } from './components/Brand'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ProjectSwitcher } from './components/ProjectSwitcher'
 import { ThemeCycleButton } from './components/ThemeControl'
 import { cx, PlatformMark } from './components/ui'
 import { useStore } from './lib/store'
 import { Accounts } from './screens/Accounts'
+import { Analytics } from './screens/Analytics'
 import { Activity } from './screens/Activity'
 import { AuthScreen } from './screens/AuthScreens'
 import { Compose } from './screens/Compose'
@@ -19,7 +21,7 @@ import { Settings } from './screens/Settings'
 import { UsersScreen } from './screens/Users'
 import { OS, thisComputer } from './lib/platform'
 
-export type Screen = 'dashboard' | 'inbox' | 'projects' | 'compose' | 'search' | 'reports' | 'activity' | 'accounts' | 'users' | 'settings'
+export type Screen = 'dashboard' | 'inbox' | 'projects' | 'compose' | 'search' | 'analytics' | 'reports' | 'activity' | 'accounts' | 'users' | 'settings'
 
 export function App() {
   const { auth } = useStore()
@@ -41,6 +43,7 @@ function Shell() {
     { id: 'projects', label: 'Projects', icon: <FolderKanban className="size-4" /> },
     { id: 'compose', label: 'Compose', icon: <SquarePen className="size-4" /> },
     { id: 'search', label: 'Quick search', icon: <Search className="size-4" /> },
+    { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="size-4" /> },
     { id: 'reports', label: 'Reports', icon: <FileBarChart className="size-4" /> },
     { id: 'activity', label: 'Activity', icon: <ActivityIcon className="size-4" /> },
     { id: 'accounts', label: 'Accounts', icon: <Users className="size-4" /> },
@@ -57,9 +60,11 @@ function Shell() {
       {/* Below 1180px wide the sidebar becomes an icon rail; labels move to tooltips. */}
       <aside className={cx('drag flex w-16 shrink-0 flex-col border-r border-zinc-200 bg-zinc-100/70 px-2 pb-3 min-[1180px]:w-60 min-[1180px]:px-3 dark:border-zinc-800 dark:bg-zinc-900/60', OS === 'mac' ? 'pt-12' : 'pt-4')} data-sidebar>
         <div className="mb-4 px-2">
-          <div className="hidden text-[15px] font-semibold tracking-tight min-[1180px]:block">Growth Engine</div>
-          <div className="hidden text-[11.5px] text-zinc-500 min-[1180px]:block">Desktop · runs on {thisComputer}</div>
-          <div className="flex size-8 items-center justify-center rounded-lg bg-indigo-600 text-[12px] font-bold text-white min-[1180px]:hidden" title="Growth Engine">JS</div>
+          <div className="hidden min-[1180px]:block">
+            <GrowthEngineLogo className="w-40" />
+            <div className="mt-1.5 text-[11.5px] text-zinc-500">Social Desktop · runs on {thisComputer}</div>
+          </div>
+          <div className="flex justify-center min-[1180px]:hidden" title="Growth Engine"><GrowthEngineMark className="w-10" /></div>
         </div>
         <ProjectSwitcher onManage={() => setScreen('projects')} />
         <nav className="mt-4 flex flex-col gap-0.5">
@@ -113,6 +118,7 @@ function Shell() {
           <div hidden={screen !== 'projects'}><ErrorBoundary name="projects"><Projects onOpenInbox={() => setScreen('inbox')} /></ErrorBoundary></div>
           <div hidden={screen !== 'compose'}><ErrorBoundary name="compose"><Compose /></ErrorBoundary></div>
           <div hidden={screen !== 'search'}><ErrorBoundary name="search"><Discover /></ErrorBoundary></div>
+          <div hidden={screen !== 'analytics'}><ErrorBoundary name="analytics"><Analytics visible={screen === 'analytics'} /></ErrorBoundary></div>
           <div hidden={screen !== 'reports'}><ErrorBoundary name="reports"><Reports visible={screen === 'reports'} /></ErrorBoundary></div>
           <div hidden={screen !== 'activity'}><ErrorBoundary name="activity"><Activity /></ErrorBoundary></div>
           <div hidden={screen !== 'accounts'}><ErrorBoundary name="accounts"><Accounts /></ErrorBoundary></div>

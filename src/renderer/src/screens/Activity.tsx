@@ -7,7 +7,7 @@ import { duration, timeAgo } from '../lib/format'
 import { useStore } from '../lib/store'
 
 const ACTION_LABEL: Record<string, string> = {
-  app_setup: 'App set up', sign_up: 'Signed up', sign_in: 'Signed in', sign_out: 'Signed out', password_changed: 'Changed password', password_reset: 'Password reset',
+  app_setup: 'App set up', sign_up: 'Signed up', analytics_settings_changed: 'Changed analytics settings', sign_in: 'Signed in', sign_out: 'Signed out', password_changed: 'Changed password', password_reset: 'Password reset',
   user_created: 'Person added', user_updated: 'Person changed', project_created: 'Project created', project_updated: 'Project changed',
   project_deleted: 'Project deleted', ai_settings_changed: 'Changed AI settings', report_exported: 'Saved a report', discovery_run: 'Found posts', social_sign_in_opened: 'Opened social sign-in', social_sign_out: 'Signed out of a social account',
 }

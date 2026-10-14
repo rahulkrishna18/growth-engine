@@ -315,3 +315,56 @@ ALTER TABLE comments ADD COLUMN suggestion_id TEXT REFERENCES ai_suggestions(id)
 ALTER TABLE comments ADD COLUMN edited INTEGER;          -- 1: the person changed the AI suggestion before posting
 ALTER TABLE created_posts ADD COLUMN ai_suggestion_id TEXT REFERENCES ai_suggestions(id) ON DELETE SET NULL;
 `
+
+// 6: analytics. Our comments get their own ID and link on the platform (so
+// their likes and replies can be read later); every published post and
+// comment we track gets a row with its latest numbers and next check, and
+// each check adds a snapshot. A metric is NULL when the platform does not
+// give it (shown as N/A), never 0.
+export const SQL_006_ANALYTICS = `
+ALTER TABLE comments ADD COLUMN external_id TEXT;   -- t1_<id> · x:<id> · urn:li:comment:(...)
+ALTER TABLE comments ADD COLUMN comment_url TEXT;
+ALTER TABLE comments ADD COLUMN id_source   TEXT;   -- captured (when posted) · matched (found later by exact text and account) · untrackable
+ALTER TABLE comments ADD COLUMN id_note     TEXT;   -- why it is untrackable
+
+CREATE TABLE engagement_targets (
+  id             TEXT PRIMARY KEY,
+  kind           TEXT NOT NULL CHECK (kind IN ('post', 'comment')),
+  ref_id         TEXT NOT NULL,                     -- created_posts.id or comments.id
+  platform       TEXT NOT NULL CHECK (platform IN ('linkedin', 'reddit', 'x')),
+  user_id        TEXT REFERENCES users(id) ON DELETE SET NULL,
+  project_id     TEXT REFERENCES projects(id) ON DELETE SET NULL,
+  external_id    TEXT NOT NULL DEFAULT '',          -- what the collector looks for ('' when untrackable)
+  page_url       TEXT NOT NULL DEFAULT '',          -- the page that shows it (a comment: its post)
+  published_at   INTEGER NOT NULL,
+  state          TEXT NOT NULL DEFAULT 'active' CHECK (state IN ('active', 'done', 'gone', 'untrackable')),
+  note           TEXT,
+  next_check_at  INTEGER,
+  checks         INTEGER NOT NULL DEFAULT 0,
+  misses         INTEGER NOT NULL DEFAULT 0,        -- checks in a row that did not find it
+  likes          INTEGER,
+  replies        INTEGER,
+  shares         INTEGER,
+  views          INTEGER,
+  extra          TEXT NOT NULL DEFAULT '{}',
+  metrics_at     INTEGER,
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL,
+  UNIQUE (kind, ref_id)
+);
+CREATE INDEX idx_eng_due ON engagement_targets (platform, state, next_check_at);
+CREATE INDEX idx_eng_published ON engagement_targets (published_at);
+
+CREATE TABLE engagement_snapshots (
+  id           INTEGER PRIMARY KEY AUTOINCREMENT,
+  target_id    TEXT NOT NULL REFERENCES engagement_targets(id) ON DELETE CASCADE,
+  captured_at  INTEGER NOT NULL,
+  likes        INTEGER,
+  replies      INTEGER,
+  shares       INTEGER,
+  views        INTEGER,
+  extra        TEXT NOT NULL DEFAULT '{}',
+  source       TEXT NOT NULL                        -- page_data · post_analytics · api
+);
+CREATE INDEX idx_eng_snap ON engagement_snapshots (target_id, captured_at);
+`

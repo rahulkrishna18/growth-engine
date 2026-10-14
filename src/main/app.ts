@@ -14,6 +14,9 @@ import { log, logError } from './services/logger'
 import { redditPosts } from './services/reddit-posts'
 import { stopWorkers } from './services/workers'
 import { createTray, hasTray, noteStillRunning } from './services/tray'
+// The app icon (infinity mark). Packaged apps take theirs from build/icon.icns
+// and build/icon.ico; this one is for `npm run dev`, where Electron's own shows.
+import appIcon from '../../build/icon.png?asset'
 
 let win: BrowserWindow | null = null
 let quitting = false
@@ -27,6 +30,7 @@ function createWindow(): void {
     // macOS: content up to the top, with the window buttons inset. Windows:
     // the standard frame and buttons, without the menu bar.
     ...(mac ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 16, y: 18 } } : { autoHideMenuBar: true }),
+    ...(!mac && !app.isPackaged ? { icon: appIcon } : {}),
     backgroundColor: windowBackground(), show: false,
     webPreferences: { preload: join(__dirname, '../preload/index.js'), contextIsolation: true, nodeIntegration: false, sandbox: true },
   })
@@ -99,6 +103,7 @@ export function runApp(): void {
       app.quit()
       return
     }
+    if (mac && !app.isPackaged) app.dock?.setIcon(appIcon)
     applySavedTheme()
     restoreSession() // "Keep me signed in" from last time, if still valid
     startRecording()

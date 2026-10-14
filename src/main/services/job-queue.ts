@@ -23,6 +23,7 @@ const LABELS: Record<JobKind, string> = {
   status: 'Check connection', discover: 'Search', comment: 'Comment', publish: 'Publish post',
   editPost: 'Edit post', deletePost: 'Delete post', verifyRedditPost: 'Verify Reddit post',
   findRedditPost: 'Find Reddit post', redditCounts: 'Reddit counts', healthCheck: 'Health check', diagnostics: 'Diagnostics',
+  engagement: 'Engagement check', findComment: 'Find our comment',
 }
 
 interface Lane { running: Job | null; paused: boolean; lastWriteAt: number }

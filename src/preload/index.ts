@@ -39,6 +39,7 @@ const api: JsdApi = {
     query: (q) => call(IPC.postsQuery, q),
     setStatus: (id, status) => call(IPC.postsSetStatus, id, status),
     comment: (id, text, suggestionId) => call(IPC.postsComment, id, text, suggestionId),
+    saveFound: (projectId, post) => call(IPC.postsSaveFound, projectId, post),
     discover: (projectId, platforms) => call(IPC.discoveryRun, projectId, platforms),
   },
   jobs: {
@@ -60,6 +61,16 @@ const api: JsdApi = {
     get: (query) => call(IPC.reportsGet, query),
     export: (query, format) => call(IPC.reportsExport, query, format),
     dashboard: (projectId) => call(IPC.dashboardGet, projectId ?? null),
+  },
+  analytics: {
+    get: (query) => call(IPC.analyticsGet, query),
+    item: (id) => call(IPC.analyticsItem, id),
+    refresh: (id) => call(IPC.analyticsRefresh, id),
+    checkDay: (day) => call(IPC.analyticsCheckDay, day),
+    checkState: () => call(IPC.analyticsCheckState),
+    estimateDay: (day) => call(IPC.analyticsEstimateDay, day),
+    settings: () => call(IPC.analyticsSettings),
+    saveSettings: (settings) => call(IPC.analyticsSaveSettings, settings),
   },
   reddit: {
     list: () => call(IPC.redditList),

@@ -50,7 +50,7 @@ export function ExpandableText({ text, lines = 6 }: { text: string; lines?: numb
   }, [text, open])
   return (
     <div>
-      <p ref={ref} className="selectable whitespace-pre-wrap text-[13.5px] leading-relaxed text-zinc-700 dark:text-zinc-300" style={open ? undefined : { display: '-webkit-box', WebkitLineClamp: lines, WebkitBoxOrient: 'vertical', overflow: 'hidden' }} data-post-body>
+      <p ref={ref} className="selectable whitespace-pre-wrap [overflow-wrap:anywhere] text-[13.5px] leading-relaxed text-zinc-700 dark:text-zinc-300" style={open ? undefined : { display: '-webkit-box', WebkitLineClamp: lines, WebkitBoxOrient: 'vertical', overflow: 'hidden' }} data-post-body>
         {text || '(no text)'}
       </p>
       {(overflows || open) && (
@@ -63,7 +63,7 @@ export function ExpandableText({ text, lines = 6 }: { text: string; lines?: numb
 export function PostCard({ post, onStatus }: { post: DiscoveredPost; onStatus(status: DiscoveredPost['status']): void }) {
   const matched = [...new Set(post.keywordMatches.flat())]
   return (
-    <Card className={cx('p-0', post.status === 'dismissed' && 'opacity-70')}>
+    <Card className={cx('min-w-0 p-0', post.status === 'dismissed' && 'opacity-70')}>
       <div className="p-5" data-post={post.id}>
         <div className="flex items-start gap-3">
           <PlatformMark platform={post.platform} />
@@ -88,7 +88,7 @@ export function PostCard({ post, onStatus }: { post: DiscoveredPost; onStatus(st
           </button>
         </div>
 
-        {post.title && <h3 className="selectable mt-3 text-[15px] font-semibold leading-snug" data-post-title>{post.title}</h3>}
+        {post.title && <h3 className="selectable mt-3 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]" data-post-title>{post.title}</h3>}
         <div className="mt-2"><ExpandableText text={post.body} /></div>
 
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">

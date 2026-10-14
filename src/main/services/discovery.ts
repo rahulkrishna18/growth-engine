@@ -5,10 +5,10 @@
 // by ID in one batched request.
 import { createHash } from 'node:crypto'
 import { contentKey, keywordMatches, normalizeFoundPost, type RawFoundPost } from '@shared/normalize'
-import { PLATFORMS, PLATFORM_LABEL, type DiscoveryResult, type Platform, type Project, type PublicUser, type Result } from '@shared/types'
+import { PLATFORMS, PLATFORM_LABEL, type DiscoveredPost, type DiscoveryResult, type Platform, type Project, type PublicUser, type Result } from '@shared/types'
 import { db } from '../db'
 import { logActivity } from '../db/repos/activity'
-import { applyRedditCounts, upsertPosts, type IncomingPost } from '../db/repos/posts'
+import { applyRedditCounts, getPost, upsertPosts, type IncomingPost } from '../db/repos/posts'
 import { loadRelevance } from '../reused'
 import { aiStatusBase } from './ai/config'
 import { autoSuggest } from './ai/drafter'
@@ -45,16 +45,7 @@ async function discoverOne(user: PublicUser, project: Project, platform: Platfor
     return { platform, ok: false, found: 0, added: 0, updated: 0, duplicates: 0, error: r.error, code: r.code }
   }
   const fetchedAt = Date.now()
-  const { containsKeyword } = loadRelevance()
-  const groups = cfg.keywords.requiredKeywordGroups
-  const incoming: IncomingPost[] = r.value.posts.map((raw) => {
-    const clean = normalizeFoundPost({ ...raw, platform }, fetchedAt)
-    return {
-      ...clean, rawBody: String(raw.body || ''),
-      contentHash: createHash('sha256').update(contentKey(clean)).digest('hex'),
-      keywordMatches: keywordMatches(`${clean.title} ${clean.body}`, groups, containsKeyword),
-    }
-  })
+  const incoming = toIncoming(r.value.posts, platform, fetchedAt, cfg.keywords.requiredKeywordGroups)
   const saved = upsertPosts(db(), { projectId: project.id, userId: user.id, platform, fetchedAt, posts: incoming })
   if (platform === 'reddit' && incoming.length) await addRedditCounts(user, project, incoming.map((p) => p.externalId), saved.idByExternal)
   // "Suggest replies automatically" (off by default): new posts only, in the background.
@@ -62,6 +53,38 @@ async function discoverOne(user: PublicUser, project: Project, platform: Platfor
   const result: DiscoveryResult = { platform, ok: true, found: incoming.length, added: saved.added.length, updated: saved.updated.length, duplicates: saved.duplicates }
   logActivity(db(), { userId: user.id, userName: user.name, projectId: project.id, platform, action: 'discovery_run', detail: `${result.found} found, ${result.added} new, ${result.updated} seen before, ${result.duplicates} duplicates` })
   return result
+}
+
+// Found posts as stored: cleaned, with a content hash (duplicates) and the
+// project's keywords they match.
+function toIncoming(raws: RawFoundPost[], platform: Platform, fetchedAt: number, groups: string[][]): IncomingPost[] {
+  const { containsKeyword } = loadRelevance()
+  return raws.map((raw) => {
+    const clean = normalizeFoundPost({ ...raw, platform }, fetchedAt)
+    return {
+      ...clean, rawBody: String(raw.body || ''),
+      contentHash: createHash('sha256').update(contentKey(clean)).digest('hex'),
+      keywordMatches: keywordMatches(`${clean.title} ${clean.body}`, groups, containsKeyword),
+    }
+  })
+}
+
+// One Quick search result kept in a project's inbox (for AI drafts and a
+// tracked reply). Same cleaning and duplicate checks as discovery; a post the
+// project already has is returned as it is (its status and drafts kept).
+export function saveFoundPost(user: PublicUser, projectId: string, raw: RawFoundPost & { platform?: string }): Result<DiscoveredPost> {
+  const project = projectFor(user, projectId)
+  if (!project) return { ok: false, error: 'That project does not exist or is not yours.' }
+  const platform = raw?.platform as Platform
+  if (!PLATFORMS.includes(platform) || !raw.url) return { ok: false, error: 'That post cannot be saved.' }
+  const fetchedAt = Date.now()
+  const incoming = toIncoming([{ ...raw, query: raw.query ? `Quick search: ${raw.query}` : 'Quick search' }], platform, fetchedAt, discoveryConfig(project, platform).keywords.requiredKeywordGroups)
+  const saved = upsertPosts(db(), { projectId: project.id, userId: user.id, platform, fetchedAt, posts: incoming })
+  const id = saved.idByExternal.get(incoming[0].externalId)
+  const post = id ? getPost(db(), id) : undefined
+  if (!post) return { ok: false, error: 'The post could not be saved.' }
+  postEvents.emit('changed', project.id)
+  return { ok: true, value: post }
 }
 
 // Best effort: without them the posts still show, with counts as unknown.

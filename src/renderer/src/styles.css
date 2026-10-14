@@ -20,3 +20,12 @@ input, textarea, .selectable { -webkit-user-select: text; user-select: text; }
 .no-drag, button, input, textarea, select, a { -webkit-app-region: no-drag; }
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { @apply rounded-full bg-zinc-300 dark:bg-zinc-700; border: 2px solid transparent; background-clip: content-box; }
+
+/* Analytics charts. Likes, replies and shares are categorical slots 1–3 in this
+   fixed order (validated for colour vision deficiency, light and dark); views,
+   a different measure, has its own colour and its own chart. Dark mode uses its
+   own steps, chosen for the dark card surface. */
+:root { --viz-likes: #2a78d6; --viz-replies: #eb6834; --viz-shares: #1baf7a; --viz-views: #4a3aa7; --viz-surface: #ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root { --viz-likes: #3987e5; --viz-replies: #d95926; --viz-shares: #199e70; --viz-views: #9085e9; --viz-surface: #18181b; }
+}

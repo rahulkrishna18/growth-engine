@@ -1,6 +1,7 @@
 // IPC channel names and the API the preload exposes as window.jsd.
 import type {
-  AccountState, ActivityEntry, AiStatus, AuthState, DashboardData, Report, ReportFormat, ReportQuery, PostDraft, PostDraftRequest, PromotionRequest, RegenerateOptions, ReplySuggestion, DiscoveredPost, DiscoveryResult, Job, JobOutcome, JobRequest, LogLine, NewUserInput, Platform,
+  AnalyticsCheckState, AnalyticsData, AnalyticsDayEstimate, AnalyticsItemDetail, AnalyticsQuery, AnalyticsSettings,
+  AccountState, ActivityEntry, AiStatus, AuthState, DashboardData, FoundPost, Report, ReportFormat, ReportQuery, PostDraft, PostDraftRequest, PromotionRequest, RegenerateOptions, ReplySuggestion, DiscoveredPost, DiscoveryResult, Job, JobOutcome, JobRequest, LogLine, NewUserInput, Platform,
   PostPage, PostQuery, PostStatus, Project, ProjectInput, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
 } from './types'
 
@@ -29,6 +30,7 @@ export const IPC = {
   postsQuery: 'posts:query',
   postsSetStatus: 'posts:setStatus',
   postsComment: 'posts:comment',
+  postsSaveFound: 'posts:saveFound',
   discoveryRun: 'discovery:run',
   aiStatus: 'ai:status',
   aiSave: 'ai:save',
@@ -40,6 +42,14 @@ export const IPC = {
   reportsGet: 'reports:get',
   reportsExport: 'reports:export',
   dashboardGet: 'dashboard:get',
+  analyticsGet: 'analytics:get',
+  analyticsItem: 'analytics:item',
+  analyticsRefresh: 'analytics:refresh',
+  analyticsCheckDay: 'analytics:checkDay',
+  analyticsCheckState: 'analytics:checkState',
+  analyticsEstimateDay: 'analytics:estimateDay',
+  analyticsSettings: 'analytics:settings',
+  analyticsSaveSettings: 'analytics:saveSettings',
   jobsRun: 'jobs:run',
   jobsList: 'jobs:list',
   jobsCancel: 'jobs:cancel',
@@ -71,6 +81,8 @@ export const EVENTS = {
   projects: 'event:projects',
   posts: 'event:posts',
   log: 'event:log',
+  analytics: 'event:analytics',
+  analyticsCheck: 'event:analyticsCheck',
 } as const
 export interface EventPayloads {
   auth: AuthState
@@ -81,6 +93,8 @@ export interface EventPayloads {
   projects: null          // the list changed: fetch it again
   posts: string           // a project's inbox changed (project id)
   log: LogLine
+  analytics: null          // tracked items or their numbers changed
+  analyticsCheck: AnalyticsCheckState | null   // progress of a day's check
 }
 
 export interface JsdApi {
@@ -119,6 +133,8 @@ export interface JsdApi {
     // suggestionId: when the text started as an AI suggestion (recorded with whether it was edited)
     comment(id: string, text: string, suggestionId?: string): Promise<JobOutcome<{ verified?: boolean }>>
     discover(projectId: string, platforms?: Platform[]): Promise<Result<DiscoveryResult[]>>
+    // A Quick search result kept in a project's inbox (for AI drafts and a tracked reply).
+    saveFound(projectId: string, post: FoundPost): Promise<Result<DiscoveredPost>>
   }
   jobs: {
     run<T = unknown>(request: JobRequest): Promise<JobOutcome<T>>
@@ -140,6 +156,21 @@ export interface JsdApi {
     // Asks where to save; code CANCELLED when the person closes the dialog.
     export(query: ReportQuery, format: ReportFormat): Promise<Result<{ path: string; actions: number }>>
     dashboard(projectId?: string | null): Promise<Result<DashboardData>>
+  }
+  // Engagement on our own published posts and comments (read-only collection).
+  analytics: {
+    get(query: AnalyticsQuery): Promise<Result<AnalyticsData>>
+    item(id: string): Promise<Result<AnalyticsItemDetail>>
+    refresh(id: string): Promise<Result>            // check one item now (counts against the day's limit)
+    // Check the posts and comments published that day (items read in the last
+    // 30 minutes are skipped unless force). Runs in the background; progress
+    // comes as the analyticsCheck event.
+    checkDay(day: { day: string; from: number; to: number; force?: boolean }): Promise<Result<AnalyticsCheckState>>
+    checkState(): Promise<AnalyticsCheckState | null>
+    // What Check would use for that day, per platform, and what is left today.
+    estimateDay(day: { from: number; to: number }): Promise<Result<AnalyticsDayEstimate>>
+    settings(): Promise<AnalyticsSettings>
+    saveSettings(settings: Partial<AnalyticsSettings>): Promise<Result<AnalyticsSettings>>   // administrators
   }
   reddit: {
     list(): Promise<RedditPost[]>

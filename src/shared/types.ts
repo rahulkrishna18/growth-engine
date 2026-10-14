@@ -23,6 +23,7 @@ export interface SignInEvent {
 export type JobKind =
   | 'status' | 'discover' | 'comment' | 'publish' | 'editPost' | 'deletePost'
   | 'verifyRedditPost' | 'findRedditPost' | 'redditCounts' | 'healthCheck' | 'diagnostics'
+  | 'engagement' | 'findComment'           // analytics (background, read-only)
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 export const WRITE_KINDS: JobKind[] = ['comment', 'publish', 'editPost', 'deletePost']
 
@@ -355,4 +356,89 @@ export interface DashboardData {
   byProject: ReportGroup[]        // last 30 days
   recent: ReportRow[]             // latest actions
   waiting: { newPosts: number; withDraft: number }
+}
+
+// ---- analytics: engagement on our published posts and comments ----
+// A metric is null when the platform does not give it ("N/A"), never 0.
+//   likes:   LinkedIn reactions (all types) · X likes · Reddit score (upvotes minus downvotes)
+//   replies: comments on a post / replies to a comment
+//   shares:  LinkedIn reposts · X reposts · Reddit: N/A
+//   views:   X views · LinkedIn impressions (own posts, from its analytics page) · Reddit: N/A
+export interface EngagementMetrics { likes: number | null; replies: number | null; shares: number | null; views: number | null }
+// Platform extras: X quotes, bookmarks; LinkedIn reaction types, members
+// reached, saves, sends, profile viewers, followers gained; Reddit upvote ratio.
+export type EngagementExtra = Record<string, number | Record<string, number> | boolean | null>
+export type EngagementKind = 'post' | 'comment'
+// active: checked on a schedule · done: past 90 days, final numbers kept ·
+// gone: deleted or removed · untrackable: its ID could not be found for sure.
+export type EngagementState = 'active' | 'done' | 'gone' | 'untrackable'
+export interface EngagementItem extends EngagementMetrics {
+  id: string
+  kind: EngagementKind
+  platform: Platform
+  projectId: string | null
+  projectName: string
+  userId: string | null
+  userName: string
+  text: string                 // our post or comment
+  url: string                  // the post, or the comment itself when its link is known
+  parentUrl: string            // comments: the post they reply to
+  publishedAt: number
+  state: EngagementState
+  note: string                 // why untrackable / gone, last error
+  extra: EngagementExtra
+  metricsAt: number | null     // last successful check
+  nextCheckAt: number | null
+  checks: number
+}
+export interface EngagementSnapshot extends EngagementMetrics { at: number; extra: EngagementExtra; source: string }
+export interface AnalyticsQuery extends ReportQuery { kinds?: EngagementKind[] }
+export interface AnalyticsTotals extends EngagementMetrics { items: number; tracked: number }
+export interface AnalyticsGroup { key: string; label: string; totals: AnalyticsTotals }
+export interface AnalyticsDay extends EngagementMetrics { key: string }   // engagement gained that day (YYYY-MM-DD)
+export interface AnalyticsData {
+  from: number
+  to: number
+  generatedAt: number
+  totals: AnalyticsTotals          // items published in the range: their latest numbers
+  previous: AnalyticsTotals        // the same length of time just before
+  byPlatform: AnalyticsGroup[]
+  byProject: AnalyticsGroup[]
+  byKind: AnalyticsGroup[]
+  days: AnalyticsDay[]             // engagement gained per day in the range (from snapshots)
+  items: EngagementItem[]          // most engaged first
+  untrackable: number
+  limits: AnalyticsLimitsStatus
+}
+export interface AnalyticsItemDetail { item: EngagementItem; snapshots: EngagementSnapshot[] }
+// Page checks per platform per day (LinkedIn, X: page loads; Reddit: API
+// requests). Checks run only when someone clicks Check or Refresh now.
+export interface AnalyticsSettings { linkedinPerDay: number; xPerDay: number; redditPerDay: number }
+export interface AnalyticsLimitsStatus { settings: AnalyticsSettings; usedToday: Record<Platform, number> }
+// A manual check of the posts and comments published on one day (Analytics).
+export type AnalyticsCheckStatus = 'waiting' | 'running' | 'done' | 'not_connected' | 'limit' | 'busy' | 'nothing'
+export interface AnalyticsCheckPlatform {
+  status: AnalyticsCheckStatus
+  total: number        // items to check (or to find, for older comments)
+  done: number
+  fresh: number        // skipped: checked in the last 30 minutes
+  left: number         // not checked: today's limit reached
+}
+export interface AnalyticsCheckState {
+  day: string                          // YYYY-MM-DD, local
+  from: number
+  to: number
+  running: boolean
+  startedAt: number
+  finishedAt: number | null
+  platforms: Record<Platform, AnalyticsCheckPlatform>
+}
+// What a day's Check would use, per platform, against today's limit.
+export interface AnalyticsDayEstimate {
+  platforms: Record<Platform, {
+    items: number      // posts and comments to check
+    cost: number       // page loads (LinkedIn, X) or API requests (Reddit) they need
+    used: number       // used today
+    limit: number      // per day (Settings → Analytics)
+  }>
 }

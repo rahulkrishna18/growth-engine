@@ -144,6 +144,7 @@ through `window.jsd` (see §6).
 | `Projects.tsx` | Projects | Create, edit, delete projects: name, description, context and brand rules (the only facts AI may use), keyword groups, exclusions, matching mode, automatic AI suggestions, and per platform: on/off, search phrases, filters. |
 | `Compose.tsx` | Compose | Write a new post for a project. **Draft with AI** (via `AiDraftPanel`). LinkedIn and X: publish, edit, delete. Reddit: opens the draft in Chrome (via `RedditPostCard`). |
 | `Discover.tsx` | Quick search | Search one platform without saving the results (same cleaning as the inbox). |
+| `Analytics.tsx` | Analytics | Engagement on our own published posts and comments: filters, tiles, engagement and views gained per day, breakdowns, and each item with its trend, readings and **Refresh now** (see [ANALYTICS.md](ANALYTICS.md)). |
 | `Reports.tsx` | Reports | Actions in a date range by when they happened, with filters; counts by platform, project, person and day; save as CSV or PDF. |
 | `Activity.tsx` | Activity | Every job (newest first, with errors and links), all Reddit posts with their live status, and the history log (sign-ins, users, projects, discovery runs, settings). |
 | `Accounts.tsx` | Accounts | Connect, check and sign out of LinkedIn, Reddit and X. Shows the sign-in window's progress ("Signed in… closing the window"). |
@@ -159,6 +160,7 @@ through `window.jsd` (see §6).
 | `ReplyPanel.tsx` | Reply area of a post | AI suggestion with **Why this post?**, **Why this comment?**, versions and **Regenerate** (angle, mention level); or a hand-written reply. **Reply** asks for confirmation, then posts. After a successful reply the composer closes ("You replied", **Write another reply**) and the same text cannot be posted twice. |
 | `AiDraftPanel.tsx` | AI draft for Compose | Brief, points, link, mention level, length → editable draft plus claims to check. Publishes nothing. |
 | `RedditPostCard.tsx` | A Reddit draft/post | Status badge (draft open, submitted, live, removed, not confirmed), copy title/body, "I've posted", paste link, recheck. |
+| `AnalyticsCharts.tsx` | Analytics charts | Stacked day columns, trend lines with a crosshair, sparklines, stacked breakdown bars, legend and hover readout; fixed colours per metric. |
 | `ReportParts.tsx` | Report building blocks | Number tiles, trends, count tables, SVG day chart and bars (no chart library), expandable action rows. Shared by Dashboard and Reports. |
 | `ProjectSwitcher.tsx` | Project picker | Chooses the project the Inbox and Compose work in. |
 | `ThemeControl.tsx` | Light/dark/system | Segmented control (Settings) and cycle button (sidebar, sign-in page). |
@@ -219,6 +221,8 @@ The renderer runs with `contextIsolation: true`, `sandbox: true` and
 | `records.ts` | Records for reports | Listens to finished jobs and records comments (with post and project), and LinkedIn/X posts published, edited and deleted. |
 | `reddit-posts.ts` | Reddit posting via Chrome | Reddit filters automated posts, so drafts open in normal Google Chrome; detects the new post ID (Chrome History, "I've posted", or a pasted link), then confirms the status with Reddit itself and re-checks later. |
 | `chrome.ts` | Google Chrome | Finds Chrome (macOS: NSWorkspace, `/Applications`; Windows: registry, install folders), launches it with the app's own profile, quits it gracefully, reads a copy of its History. |
+| `engagement.ts` | Analytics collection | Scheduler: per platform, finds older comments' IDs and checks what is due, as background read-only jobs within daily limits (Settings → Analytics); Refresh now. |
+| `analytics.ts` | Analytics data | Totals, groups, engagement gained per day and the item list, with Reports' visibility rules. |
 | `reports.ts` | Reports and dashboard | Who sees what (members: their own; administrators: everyone or one person), filters, counts, rows (up to a limit). |
 | `report-files.ts` | Report files | CSV (Excel-safe) and the HTML page that becomes the PDF. No Electron, so it is unit-tested directly. |
 | `report-export.ts` | Saving reports | Save dialog; PDF printed by Chromium from the HTML page in a hidden window with JavaScript off. |
@@ -260,6 +264,7 @@ The renderer runs with `contextIsolation: true`, `sandbox: true` and
 | `comments` | Replies posted (or failed) on discovered posts, with the AI suggestion used and whether it was edited. |
 | `ai_suggestions`, `ai_usage` | Every AI draft version; every AI request's tokens and outcome (no text). |
 | `created_posts` | Posts published by the app (LinkedIn, X) and Reddit posts made in Chrome, with status. |
+| `engagement_targets`, `engagement_snapshots` | Each tracked post/comment with its latest numbers and next check; every reading that changed. `comments` also keeps each comment's own ID and link. |
 | `jobs` | Every automation job: kind, platform, arguments, status, timing, result or error. |
 | `social_accounts` | Last known connection state per platform. |
 | `activity_log` | Append-only history: sign-ins, users, projects, discovery runs, settings. |
@@ -280,6 +285,7 @@ POC. Every change from the POC is listed in `automation/SOURCE.md`.
 | `worker/commands.js` | Worker | The commands a worker accepts: `status`, `discover`, `comment`, `publish`, `editPost`, `deletePost`, `verifyRedditPost`, `redditCounts`, `findRedditPost`, `healthCheck`, `diagnostics`. Turns results into the app's shape. |
 | `worker/reddit-session.js` | Worker | Reddit login checks used before Reddit jobs. |
 | `vendor/browser.js` | Worker | The Playwright scripts for each site: searching with scroll passes, reading posts (X from its own data, LinkedIn links from the page data rather than per-post menus), commenting with verification, publishing/editing/deleting posts. |
+| `vendor/engagement.js` | Worker | Analytics: reads engagement on our posts and comments per platform, and finds older comments by exact text and account. |
 | `vendor/relevance.js` | Worker and main | Keyword matching (strict or broad) used to keep only relevant posts. |
 
 ---
@@ -324,6 +330,7 @@ sequenceDiagram
 | `ai:*` | status, save, test, suggest, regenerate, versions, draftPost | `ai/*` |
 | `reports:*`, `dashboard:get` | get, export | `reports.ts`, `report-export.ts` |
 | `jobs:*`, `activity:list` | run (allowed kinds only), list, cancel | `job-queue.ts`, `activity` repo |
+| `analytics:*` | get, item, refresh, settings, saveSettings | `analytics.ts`, `engagement.ts` |
 | `reddit:*` | list, openDraft, markPosted, cancel, submitUrl, recheck | `reddit-posts.ts` |
 | `system:*` | confirm, openExternal, copy, info, logs, theme, showFile, revealData | `ipc.ts`, `appearance.ts`, `logger.ts` |
 
@@ -341,6 +348,7 @@ The main process pushes changes so the UI never needs to poll. The store
 | `event:posts` | A project's inbox changed (discovery, comment, AI) | Inbox reloads |
 | `event:projects` | Projects list changed | Project switcher, Projects |
 | `event:reddit` | A Reddit post's status changed | Compose, Activity |
+| `event:analytics` | Tracked items or their numbers changed | Analytics reloads |
 | `event:log` | A new log line | Settings → Logs |
 
 Events are only sent while someone is signed in.
