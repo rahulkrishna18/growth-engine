@@ -17,7 +17,7 @@ import { buildAnalytics, dailyGains } from '../../src/main/services/analytics'
 const H = 3_600_000
 const DAY = 24 * H
 const NOW = new Date(2026, 9, 13, 15).getTime()
-const limits: AnalyticsLimitsStatus = { settings: { linkedinPerDay: 30, xPerDay: 60, redditPerDay: 100 }, usedToday: { linkedin: 0, reddit: 0, x: 0 } }
+const limits: AnalyticsLimitsStatus = { settings: { linkedinPerDay: 30, xPerDay: 60, redditPerDay: 50 }, usedToday: { linkedin: 0, reddit: 0, x: 0 } }
 let admin: PublicUser
 let member: PublicUser
 const target = (kind: 'post' | 'comment', refId: string): TargetRow => db().prepare('SELECT * FROM engagement_targets WHERE kind = ? AND ref_id = ?').get(kind, refId) as TargetRow

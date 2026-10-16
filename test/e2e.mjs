@@ -151,8 +151,26 @@ try {
   const verifyAttempt = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.thingId === 't3_e2eabc' && p.checks > 0), 90000)
   record('E14', 'Status is not "live" without Reddit confirming it (signed out here)', !!verifyAttempt && verifyAttempt.status !== 'live', verifyAttempt && { status: verifyAttempt.status, note: verifyAttempt.note })
 
-  // Second draft: no History hit; "I've posted" then the paste-a-link fallback.
+  // Posting limit: Reddit posts are 10 minutes apart, so a second draft is refused for now.
   await win.fill('[data-reddit-title]', 'E2E second draft')
+  const limited = await until(async () => {
+    const b = win.locator('[data-reddit-open]')
+    const t = await win.textContent('[data-post-limit="reddit"]')
+    return (await b.isDisabled()) && /Next Reddit post at/.test(t) ? t : null
+  }, 20000)
+  const refused = await win.evaluate(() => window.jsd.reddit.openDraft({ subreddit: 'test', title: 'Over the limit', text: '', flair: '' }))
+  record('E14a', 'Posting limit: a second Reddit post within 10 minutes is refused, in the UI and in the main process', /Next Reddit post at/.test(limited || '') && !refused.ok && refused.code === 'WRITE_LIMIT', { limited, refused: refused.error })
+  // Move the first draft 11 minutes back, so the next one is allowed.
+  {
+    const Database = require('better-sqlite3')
+    const d = new Database(path.join(userData, 'data', 'app.db'))
+    d.pragma('busy_timeout = 5000')
+    d.prepare("UPDATE created_posts SET opened_at = opened_at - 660000, created_at = created_at - 660000 WHERE platform = 'reddit'").run()
+    d.close()
+  }
+  await until(async () => !(await win.locator('[data-reddit-open]').isDisabled()), 25000)
+
+  // Second draft: no History hit; "I've posted" then the paste-a-link fallback.
   await win.click('[data-reddit-open]')
   const second = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.title === 'E2E second draft' && p.status === 'draft_open'), 15000)
   await win.click('[data-reddit-posted]')

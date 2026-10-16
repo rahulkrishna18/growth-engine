@@ -7,6 +7,7 @@ import {
   ANGLES, ANGLE_LABEL, PLATFORM_LABEL, type Angle, type DiscoveredPost, type Platform, type PromotionRequest, type ReplySuggestion,
 } from '@shared/types'
 import { outcomeError } from '../lib/format'
+import { blockedText, leftText, limitOf } from '../lib/limits'
 import { useStore } from '../lib/store'
 import { Badge, Button, Select, Textarea, cx } from './ui'
 
@@ -42,7 +43,10 @@ function WhyPost({ s, open, onToggle }: { s: ReplySuggestion; open: boolean; onT
 }
 
 export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(status: DiscoveredPost['status']): void }) {
-  const { ai, auth } = useStore()
+  const { ai, auth, writeLimits } = useStore()
+  // Posting limit for this platform (5 comments a day, 5 minutes apart).
+  const commentLimit = limitOf(writeLimits, post.platform, 'comment')
+  const blocked = blockedText(commentLimit, post.platform, 'comment')
   const aiReady = !!ai?.configured
   // Once a reply is posted the composer closes, so the same draft is not
   // posted twice; "Write another reply" opens an empty one. Drafts made
@@ -162,7 +166,7 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
       <div className="flex min-w-0 items-start gap-2">
         <Textarea rows={shown ? 4 : 2} value={text} onChange={(e) => setText(e.target.value)} placeholder={shown ? '' : 'Write a reply, or let AI suggest one…'} data-reply />
         <div className="flex flex-col gap-2">
-          <Button onClick={reply} busy={busy === 'post'} disabled={!text.trim() || text.length > limit || !!busy} icon={<Send className="size-4" />} data-post-reply>Reply</Button>
+          <Button onClick={reply} busy={busy === 'post'} disabled={!text.trim() || text.length > limit || !!busy || !!blocked} title={blocked || undefined} icon={<Send className="size-4" />} data-post-reply>Reply</Button>
           {post.status === 'dismissed'
             ? <Button variant="ghost" icon={<RotateCcw className="size-4" />} onClick={() => onStatus('new')} data-restore>Restore</Button>
             : <Button variant="ghost" icon={<Ban className="size-4" />} onClick={() => onStatus('dismissed')} data-dismiss>Dismiss</Button>}
@@ -170,6 +174,7 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[12px]">
         <span className={cx('text-zinc-400', text.length > limit && 'text-red-500')} data-char-count>{text.length}/{limit}</span>
+        {blocked ? <span className="text-amber-600 dark:text-amber-400" data-comment-limit>{blocked}</span> : commentLimit && <span className="text-zinc-400" data-comment-limit>{leftText(commentLimit, 'comment')}</span>}
         {result && <span className={result.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'} data-reply-result>{result.text}</span>}
         {error && <span className="text-red-600 dark:text-red-400" data-ai-error>{error}</span>}
       </div>

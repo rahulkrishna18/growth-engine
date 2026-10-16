@@ -442,3 +442,17 @@ export interface AnalyticsDayEstimate {
     limit: number      // per day (Settings → Analytics)
   }>
 }
+
+// ---- posting limits (per platform, per connected account; fixed) ----
+export type WriteKind = 'comment' | 'post'
+export const WRITE_LIMITS: Record<WriteKind, { perDay: number; cooldownMs: number }> = {
+  comment: { perDay: 5, cooldownMs: 5 * 60_000 },
+  post: { perDay: 5, cooldownMs: 10 * 60_000 },
+}
+export interface WriteLimitState {
+  used: number                       // today (local day)
+  limit: number
+  nextAt: number | null              // when the next one is allowed (null: now)
+  reason: 'cooldown' | 'daily' | null
+}
+export interface WriteLimitsStatus { now: number; platforms: Record<Platform, Record<WriteKind, WriteLimitState>> }

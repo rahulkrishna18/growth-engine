@@ -26,6 +26,7 @@ import { getSuggestion, usageSince } from './db/repos/ai'
 import { rangeText } from '@shared/report-labels'
 import type { AnalyticsCheckState, AnalyticsQuery, AnalyticsSettings, FoundPost, ReportFormat, ReportQuery } from '@shared/types'
 import { buildDashboard, buildReport } from './services/reports'
+import { checkWriteLimit, writeLimitsStatus } from './services/write-limits'
 import { analyticsItem, buildAnalytics } from './services/analytics'
 import { analyticsEvents, analyticsSettings, checkDay, checkState, estimateDay, limitsStatus, refreshTarget, saveAnalyticsSettings } from './services/engagement'
 import { saveReport } from './services/report-export'
@@ -130,6 +131,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (!row || !projectFor(u, row.project_id)) return { ok: false, jobId: '', error: 'That post does not exist or is not yours.', code: 'BAD_INPUT' }
     const comment = String(text || '').trim()
     if (!comment) return { ok: false, jobId: '', error: 'Write a comment first.', code: 'BAD_INPUT' }
+    const allowed = checkWriteLimit(db(), row.platform as Platform, 'comment')
+    if (!allowed.ok) return { ...allowed, jobId: '' }
     return jobQueue().enqueue({
       kind: 'comment', platform: row.platform as Platform, userId: u.id, projectId: row.project_id,
       label: `Comment on ${row.author || row.platform}: ${(row.title || row.body).slice(0, 50)}`, args: { url: row.url, text: comment, postId: row.id, ...(suggestionId ? { suggestionId: String(suggestionId) } : {}) },
@@ -190,8 +193,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle(IPC.jobsRun, (u, request: JobRequest) => {
     if (!request || !UI_JOBS.includes(request.kind) || !isPlatform(request.platform)) return { ok: false, jobId: '', error: 'Not allowed.', code: 'BAD_INPUT' }
     if (request.projectId && !projectFor(u, String(request.projectId))) return { ok: false, jobId: '', error: 'That project does not exist or is not yours.', code: 'BAD_INPUT' }
+    if (request.kind === 'publish') { const allowed = checkWriteLimit(db(), request.platform, 'post'); if (!allowed.ok) return { ...allowed, jobId: '' } }
     return jobQueue().enqueue({ kind: request.kind, platform: request.platform, args: request.args || {}, label: request.label, projectId: request.projectId || undefined, userId: u.id })
   })
+  handle(IPC.writeLimits, () => writeLimitsStatus(db()))
   handle(IPC.jobsList, (u) => {
     const names = u.role === 'admin' ? new Map(listUserRows(db()).map((r) => [r.id, r.name])) : null
     return jobQueue().list(jobVisible(u)).map((j) => (names && j.userId ? { ...j, userName: names.get(j.userId) } : j))
@@ -211,6 +216,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     // Started from an AI draft: kept for reports, only if it is this person's own post draft.
     const s = draft?.aiSuggestionId ? getSuggestion(db(), String(draft.aiSuggestionId)) : undefined
     const aiSuggestionId = s && s.kind === 'post_draft' && s.user_id === u.id ? s.id : undefined
+    const allowed = checkWriteLimit(db(), 'reddit', 'post')
+    if (!allowed.ok) return allowed
     return redditPosts().openDraft({ ...(draft || ({} as RedditDraft)), aiSuggestionId }, u.id)
   })
   handle(IPC.redditMarkPosted, (u, id: string) => (ownDraft(u, id) ? redditPosts().markPosted(String(id)) : notYours))

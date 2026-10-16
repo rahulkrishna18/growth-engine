@@ -121,7 +121,8 @@ try {
       const platform = i < 10 ? 'linkedin' : i < 20 ? 'reddit' : 'x'
       // Post 2: a long paragraph on one line (Reddit posts often are) and a very
       // long unbroken link; neither may widen the inbox past the window.
-      const body = i === 0 ? long : i === 1 ? 'Comparing Zendesk and Freshdesk for a team of five.' : i === 2 ? `Post 2 about a helpdesk backlog. ${'We triage every ticket by hand before answering it. '.repeat(40)}https://example.com/${'x'.repeat(600)}` : `Post ${i} about a helpdesk backlog.`
+      // Post 20 is long too: it moves onto page 1 while the Inbox is hidden (P8a).
+      const body = i === 0 || i === 20 ? long : i === 1 ? 'Comparing Zendesk and Freshdesk for a team of five.' : i === 2 ? `Post 2 about a helpdesk backlog. ${'We triage every ticket by hand before answering it. '.repeat(40)}https://example.com/${'x'.repeat(600)}` : `Post ${i} about a helpdesk backlog.`
       ins.run(randomUUID(), owner, project.id, platform, `${platform}:${i}`, `https://example.com/${platform}/${i}`, platform === 'reddit' ? `Reddit title ${i}` : '',
         body, `Author ${i}`, platform === 'linkedin' ? 'Head of Support' : '', platform === 'reddit' ? 'sysadmin' : '', now - (i + 1) * 3_600_000, platform === 'linkedin' ? 1 : 0, platform === 'linkedin' ? `${i + 1}h` : '',
         now - i * 60_000, now - i * 60_000, i % 2 ? null : i * 3, i % 2 ? null : i, null, platform === 'x' ? 100 + i : null, JSON.stringify([['helpdesk'], ['backlog']]), `hash-${i}`, now, now)
@@ -148,6 +149,19 @@ try {
   const hadMore = (await seeMore.textContent()) === 'See more'
   await seeMore.click()
   record('P8', 'Long posts: See more / See less', hadMore && (await seeMore.textContent()) === 'See less')
+
+  // A long post that is first drawn while the Inbox is hidden still gets "See more"
+  // (dismissing post 3 on another screen moves post 20 onto page 1).
+  const ids = withDb((d) => Object.fromEntries(d.prepare("SELECT external_id, id FROM discovered_posts WHERE external_id IN ('linkedin:3', 'x:20')").all().map((r) => [r.external_id, r.id])))
+  await win.click('[data-nav="dashboard"]')
+  await win.evaluate((id) => window.jsd.posts.setStatus(id, 'dismissed'), ids['linkedin:3'])
+  await until(async () => (await win.locator(`[data-post="${ids['x:20']}"]`).count()) > 0, 10000)
+  await sleep(300)
+  await win.click('[data-nav="inbox"]')
+  const lateMore = await until(async () => (await win.locator(`[data-post="${ids['x:20']}"] [data-see-more]`).count()) > 0, 5000)
+  record('P8a', 'A long post first drawn while the Inbox was hidden still shows See more', !!lateMore)
+  await win.evaluate((id) => window.jsd.posts.setStatus(id, 'new'), ids['linkedin:3'])
+  await until(async () => (await win.locator(`[data-post="${ids['linkedin:3']}"]`).count()) > 0, 10000)
 
   await win.fill('[data-inbox-search]', 'freshd')
   const searched = await until(async () => { const t = await win.textContent('[data-page-info]').catch(() => ''); return /1–1 of 1/.test(t) ? await win.locator('[data-post-body]').first().textContent() : null }, 10000)

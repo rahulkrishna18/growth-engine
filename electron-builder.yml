@@ -54,6 +54,9 @@ nsis:
   perMachine: false
   allowToChangeInstallationDirectory: true
   shortcutName: Growth Engine
+  # Closes a running copy (and its background processes) before installing or
+  # uninstalling, so an older version can always be replaced.
+  include: build/installer.nsh
 electronFuses:
   runAsNode: false
   enableNodeOptionsEnvironmentVariable: false

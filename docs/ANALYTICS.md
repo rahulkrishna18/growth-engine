@@ -124,13 +124,15 @@ Check (Analytics screen, one day) — per platform, at the same time:
 
 **Gentle by design:** background priority (user actions always go first), one
 analytics job per platform at a time, small jobs (LinkedIn ≤ 4 pages, X ≤ 5,
-Reddit ≤ 20 requests), read-only, and a daily limit per platform:
+Reddit ≤ 20 requests), read-only, and a daily limit per platform. The screen
+counts it in "posts": one LinkedIn or X post page, or one Reddit request,
+is one post:
 
 | Setting (Settings → Analytics, administrators) | Default |
 |---|---|
-| LinkedIn page checks per day | 30 |
-| X page checks per day | 60 |
-| Reddit requests per day | 100 |
+| LinkedIn posts per day | 30 |
+| X posts per day | 60 |
+| Reddit posts per day | 50 |
 
 Today's use is counted from the job history (a failed job counts its whole
 allowance). **Refresh now** on an item checks it at once and counts against

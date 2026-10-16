@@ -180,7 +180,8 @@ const CHECK_TEXT: Record<AnalyticsCheckState['platforms']['x']['status'], (p: An
   busy: () => 'busy with another check; try again',
   nothing: () => '',
 }
-const unit = (p: Platform, n: number): string => (p === 'reddit' ? (n === 1 ? 'request' : 'requests') : n === 1 ? 'page' : 'pages')
+// Shown as posts (each counts one post page or Reddit request).
+const unit = (_p: Platform, n: number): string => (n === 1 ? 'post' : 'posts')
 const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
 
 // The day's Check, per platform: before it, what it needs and what is left
@@ -209,7 +210,7 @@ function CheckStatus({ check, estimate, day, onCheck }: { check: AnalyticsCheckS
           const spent = e && left === 0
           const what = s
             ? (s.status === 'nothing' ? 'nothing published on this day' : CHECK_TEXT[s.status](s))
-            : e ? (e.items ? `${plural(e.items, 'post or comment', 'posts and comments')} to check · ${e.cost} ${unit(p, e.cost)}` : 'nothing published on this day') : ''
+            : e ? (e.items ? `${plural(e.items, 'post or comment', 'posts and comments')} to check · uses ${e.cost} ${unit(p, e.cost)}` : 'nothing published on this day') : ''
           return (
             <div key={p} className="flex flex-wrap items-center gap-x-2 gap-y-0.5" data-analytics-check-platform={p} data-status={s ? s.status : 'idle'}>
               <PlatformMark platform={p} size="sm" />

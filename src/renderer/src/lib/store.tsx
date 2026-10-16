@@ -1,7 +1,7 @@
 // App state fed by the main process: who is signed in, projects, accounts,
 // jobs, Reddit posts, logs. Data loads only once someone is signed in.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
-import type { AccountState, AiStatus, AuthState, Job, LogLine, Platform, Project, RedditPost, SignInEvent, ThemeSource } from '@shared/types'
+import type { AccountState, AiStatus, AuthState, Job, LogLine, Platform, Project, RedditPost, SignInEvent, ThemeSource, WriteLimitsStatus } from '@shared/types'
 
 interface Store {
   auth: AuthState | null              // null while loading
@@ -18,6 +18,7 @@ interface Store {
   theme: ThemeSource
   setTheme(theme: ThemeSource): void
   ai: AiStatus | null
+  writeLimits: WriteLimitsStatus | null   // comments and posts allowed now, per platform
   reloadAi(): Promise<void>
 }
 
@@ -42,6 +43,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [signIn, setSignIn] = useState<SignInEvent | null>(null)
   const [theme, setThemeState] = useState<ThemeSource>('system')
   const [ai, setAi] = useState<AiStatus | null>(null)
+  const [writeLimits, setWriteLimits] = useState<WriteLimitsStatus | null>(null)
   const reloadAi = useCallback(async () => { setAi(await window.jsd.ai.status()) }, [])
   const userId = auth?.user?.id ?? null
 
@@ -61,7 +63,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
 
   // Everything else: per signed-in person, cleared on sign-out.
   useEffect(() => {
-    if (!userId) { setProjects([]); setCurrentId(null); setJobs([]); setReddit([]); setLogs([]); setSignIn(null); setAi(null); return }
+    if (!userId) { setProjects([]); setCurrentId(null); setJobs([]); setReddit([]); setLogs([]); setSignIn(null); setAi(null); setWriteLimits(null); return }
     const api = window.jsd
     const setAccountList = (list: AccountState[]): void => setAccounts(Object.fromEntries(list.map((a) => [a.platform, a])) as Record<Platform, AccountState>)
     reloadProjects()
@@ -70,15 +72,19 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     api.jobs.list().then(setJobs)
     api.reddit.list().then(setReddit)
     api.system.logs().then((l) => setLogs(l.slice(-500)))
+    // Posting limits: again when a job or Reddit post changes, and every 15 s for the countdowns.
+    const loadLimits = (): void => { api.jobs.writeLimits().then(setWriteLimits).catch(() => {}) }
+    loadLimits()
+    const timer = setInterval(loadLimits, 15_000)
     const off = [
       api.on('projects', () => { reloadProjects() }),
       api.on('accounts', setAccountList),
-      api.on('jobs', (job) => setJobs((list) => upsert(list, job))),
-      api.on('reddit', (post) => setReddit((list) => upsert(list, post, 200))),
+      api.on('jobs', (job) => { setJobs((list) => upsert(list, job)); loadLimits() }),
+      api.on('reddit', (post) => { setReddit((list) => upsert(list, post, 200)); loadLimits() }),
       api.on('log', (line) => setLogs((list) => [...list.slice(-499), line])),
       api.on('signIn', (e) => setSignIn(e.phase === 'closed' ? null : e)),
     ]
-    return () => off.forEach((fn) => fn())
+    return () => { off.forEach((fn) => fn()); clearInterval(timer) }
   }, [userId, reloadProjects, reloadAi])
 
   const setCurrentProject = useCallback((id: string | null) => {
@@ -90,8 +96,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const currentProject = projects.find((p) => p.id === currentId) || null
 
   const value = useMemo(() => ({
-    auth, setAuth, projects, currentProject, setCurrentProject, reloadProjects, accounts, jobs, reddit, logs, signIn, theme, setTheme, ai, reloadAi,
-  }), [auth, projects, currentProject, setCurrentProject, reloadProjects, accounts, jobs, reddit, logs, signIn, theme, setTheme, ai, reloadAi])
+    auth, setAuth, projects, currentProject, setCurrentProject, reloadProjects, accounts, jobs, reddit, logs, signIn, theme, setTheme, ai, reloadAi, writeLimits,
+  }), [auth, projects, currentProject, setCurrentProject, reloadProjects, accounts, jobs, reddit, logs, signIn, theme, setTheme, ai, reloadAi, writeLimits])
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>
 }
 

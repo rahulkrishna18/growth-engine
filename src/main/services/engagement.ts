@@ -23,7 +23,7 @@ import { log, logError } from './logger'
 
 export const analyticsEvents = new EventEmitter()
 const SETTINGS_KEY = 'analytics'
-export const DEFAULT_ANALYTICS: AnalyticsSettings = { linkedinPerDay: 30, xPerDay: 60, redditPerDay: 100 }
+export const DEFAULT_ANALYTICS: AnalyticsSettings = { linkedinPerDay: 30, xPerDay: 60, redditPerDay: 50 }
 const DAY_MS = 86_400_000
 // Per job, so a background job never holds a platform for long.
 const PER_JOB: Record<Platform, number> = { linkedin: 4, x: 5, reddit: 20 }

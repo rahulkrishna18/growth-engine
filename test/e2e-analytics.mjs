@@ -58,7 +58,7 @@ try {
     const ada = d.prepare('SELECT id FROM users').get().id
     d.prepare('INSERT INTO projects (id, user_id, name, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run('p1', ada, 'Helpdesk Copilot', now, now)
     // A small LinkedIn limit, so the screen has to warn that not everything fits today.
-    d.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('analytics', ?, ?)").run(JSON.stringify({ enabled: false, linkedinPerDay: 3, xPerDay: 60, redditPerDay: 100 }), now)
+    d.prepare("INSERT INTO settings (key, value, updated_at) VALUES ('analytics', ?, ?)").run(JSON.stringify({ enabled: false, linkedinPerDay: 3, xPerDay: 60, redditPerDay: 50 }), now)
     const post = d.prepare('INSERT INTO created_posts (id, platform, status, body, url, external_ref, user_id, project_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     post.run('li1', 'linkedin', 'published', 'How we cut our support backlog in half', 'https://www.linkedin.com/feed/update/urn:li:activity:111/', null, ada, 'p1', today(1), now)
     post.run('x1', 'x', 'published', 'Three ways small teams triage support', 'https://x.com/me/status/222', null, ada, 'p1', yesterday(10), now)
@@ -94,9 +94,9 @@ try {
     return /left today/.test(t) ? Object.fromEntries(await Promise.all(['linkedin', 'reddit', 'x'].map(async (p) => [p, (await win.locator(`[data-analytics-check-platform="${p}"]`).textContent()).replace(/^\S+?(LinkedIn|Reddit|X)/, '')]))) : null
   }, 8000)
   record('N2a', 'Before Check: per platform, what the day needs and what is left today; too little left is flagged',
-    /2 posts and comments to check · 4 pages/.test(budget?.linkedin) && /3 of 3 pages left today · 1 will wait until tomorrow/.test(budget.linkedin)
-    && /1 post or comment to check · 3 requests/.test(budget.reddit) && /100 of 100 requests left today/.test(budget.reddit)
-    && /nothing published on this day/.test(budget.x) && /60 of 60 pages left today/.test(budget.x), budget)
+    /2 posts and comments to check · uses 4 posts/.test(budget?.linkedin) && /3 of 3 posts left today · 1 will wait until tomorrow/.test(budget.linkedin)
+    && /1 post or comment to check · uses 3 posts/.test(budget.reddit) && /50 of 50 posts left today/.test(budget.reddit)
+    && /nothing published on this day/.test(budget.x) && /60 of 60 posts left today/.test(budget.x), budget)
   await win.click('[data-analytics-check-run]')
   const check = await until(async () => {
     const li = await win.locator('[data-analytics-check-platform="linkedin"]').getAttribute('data-status')

@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
-import { ExternalLink, Globe, Pencil, Send, Trash2 } from 'lucide-react'
-import { PLATFORMS, PLATFORM_LABEL, type Platform } from '@shared/types'
+import { ExternalLink, Globe, Send } from 'lucide-react'
+import { PLATFORMS, PLATFORM_LABEL, type Platform, type WriteLimitState } from '@shared/types'
 import { AiDraftPanel } from '../components/AiDraftPanel'
 import { RedditPostCard } from '../components/RedditPostCard'
 import { Badge, Button, Card, Field, Input, Notice, PageHeader, PlatformMark, Segmented, Select, Textarea } from '../components/ui'
 import { outcomeError } from '../lib/format'
+import { blockedText, leftText, limitOf } from '../lib/limits'
 import { useStore } from '../lib/store'
 
 const X_LIMIT = 280
@@ -39,13 +40,24 @@ export function Compose() {
 
 interface Published { url: string; text: string }
 
+// Posts left today on this platform, or why the next one has to wait.
+function PostLimitNote({ platform, state, blocked }: { platform: Platform; state: WriteLimitState | null; blocked: string | null }) {
+  if (!state) return null
+  return blocked
+    ? <span className="text-[12px] text-amber-600 dark:text-amber-400" data-post-limit={platform}>{blocked}</span>
+    : <span className="text-[12px] text-zinc-500" data-post-limit={platform}>{leftText(state, 'post')}</span>
+}
+
 function AutomatedComposer({ platform, projectId }: { platform: 'linkedin' | 'x'; projectId: string }) {
+  const { writeLimits } = useStore()
+  // Posting limit for this platform (5 posts a day, 10 minutes apart).
+  const postLimit = limitOf(writeLimits, platform, 'post')
+  const blocked = blockedText(postLimit, platform, 'post')
   const [text, setText] = useState('')
   const [draftId, setDraftId] = useState('') // the AI draft the text started from, if any
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [published, setPublished] = useState<Published | null>(null)
-  const [editing, setEditing] = useState<string | null>(null)
   const label = PLATFORM_LABEL[platform]
   const over = platform === 'x' && text.length > X_LIMIT
 
@@ -57,20 +69,6 @@ function AutomatedComposer({ platform, projectId }: { platform: 'linkedin' | 'x'
     setBusy('')
     if (r.ok) { setPublished({ url: r.value.url, text: body }); setText('') } else setError(outcomeError(r))
   }
-  const remove = async () => {
-    if (!published || !await window.jsd.system.confirm(`Delete this post from ${label}?`, published.text)) return
-    setBusy('delete'); setError('')
-    const r = await window.jsd.jobs.run({ kind: 'deletePost', platform, projectId: projectId || undefined, label: `Delete ${label} post`, args: { url: published.url, expected: published.text } })
-    setBusy('')
-    if (r.ok) setPublished(null); else setError(outcomeError(r))
-  }
-  const saveEdit = async () => {
-    if (!published || editing === null) return
-    setBusy('edit'); setError('')
-    const r = await window.jsd.jobs.run({ kind: 'editPost', platform, projectId: projectId || undefined, label: 'Edit LinkedIn post', args: { url: published.url, oldText: published.text, newText: editing.trim() } })
-    setBusy('')
-    if (r.ok) { setPublished({ ...published, text: editing.trim() }); setEditing(null) } else setError(outcomeError(r))
-  }
 
   return (
     <div className="grid gap-5">
@@ -79,23 +77,18 @@ function AutomatedComposer({ platform, projectId }: { platform: 'linkedin' | 'x'
         <Field label="Post" hint={platform === 'x' ? <span className={over ? 'text-red-500' : ''}>{text.length}/{X_LIMIT}</span> : `${text.length} characters`}>
           <Textarea rows={7} value={text} onChange={(e) => setText(e.target.value)} placeholder={`What do you want to share on ${label}?`} data-compose-text={platform} />
         </Field>
-        <div className="mt-4 flex justify-end">
-          <Button onClick={publish} busy={busy === 'publish'} disabled={!text.trim() || over} icon={<Send className="size-4" />}>Publish on {label}</Button>
+        <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
+          <PostLimitNote platform={platform} state={postLimit} blocked={blocked} />
+          <Button onClick={publish} busy={busy === 'publish'} disabled={!text.trim() || over || !!blocked} title={blocked || undefined} icon={<Send className="size-4" />}>Publish on {label}</Button>
         </div>
       </Card>
       {error && <Notice tone="bad">{error}</Notice>}
       {published && (
         <Card>
           <div className="flex items-center gap-2"><Badge tone="ok">Published and verified</Badge></div>
-          {editing === null
-            ? <p className="selectable mt-3 whitespace-pre-wrap text-[13px] text-zinc-700 dark:text-zinc-300">{published.text}</p>
-            : <Textarea className="mt-3" rows={5} value={editing} onChange={(e) => setEditing(e.target.value)} />}
+          <p className="selectable mt-3 whitespace-pre-wrap text-[13px] text-zinc-700 dark:text-zinc-300">{published.text}</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="secondary" icon={<ExternalLink className="size-4" />} onClick={() => window.jsd.system.openExternal(published.url)}>Open</Button>
-            {platform === 'linkedin' && (editing === null
-              ? <Button variant="secondary" icon={<Pencil className="size-4" />} onClick={() => setEditing(published.text)}>Edit</Button>
-              : <><Button busy={busy === 'edit'} onClick={saveEdit} disabled={!editing.trim()}>Save changes</Button><Button variant="ghost" onClick={() => setEditing(null)}>Cancel</Button></>)}
-            <Button variant="danger" icon={<Trash2 className="size-4" />} busy={busy === 'delete'} onClick={remove}>Delete</Button>
           </div>
         </Card>
       )}
@@ -104,7 +97,9 @@ function AutomatedComposer({ platform, projectId }: { platform: 'linkedin' | 'x'
 }
 
 function RedditComposer({ projectId }: { projectId: string }) {
-  const { reddit } = useStore()
+  const { reddit, writeLimits } = useStore()
+  const postLimit = limitOf(writeLimits, 'reddit', 'post')
+  const blocked = blockedText(postLimit, 'reddit', 'post')
   const [subreddit, setSubreddit] = useState('')
   const [title, setTitle] = useState('')
   const [text, setText] = useState('')
@@ -137,7 +132,8 @@ function RedditComposer({ projectId }: { projectId: string }) {
             Reddit removes posts made by automated browsers, so the draft opens in Google Chrome and you click <b>Post</b> there.
             The app then confirms with Reddit whether it is live.
           </p>
-          <Button onClick={openDraft} busy={busy} disabled={!!open || !subreddit.trim() || !title.trim()} icon={<Globe className="size-4" />} data-reddit-open>Open draft in Chrome</Button>
+          <PostLimitNote platform="reddit" state={postLimit} blocked={blocked} />
+          <Button onClick={openDraft} busy={busy} disabled={!!open || !subreddit.trim() || !title.trim() || !!blocked} title={blocked || undefined} icon={<Globe className="size-4" />} data-reddit-open>Open draft in Chrome</Button>
         </div>
       </Card>
       {error && <Notice tone="bad">{error}</Notice>}

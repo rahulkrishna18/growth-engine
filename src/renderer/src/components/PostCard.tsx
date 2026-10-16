@@ -44,9 +44,18 @@ export function ExpandableText({ text, lines = 6 }: { text: string; lines?: numb
   const ref = useRef<HTMLParagraphElement>(null)
   const [open, setOpen] = useState(false)
   const [overflows, setOverflows] = useState(false)
+  // Measured again whenever the text's box changes size: when its screen is
+  // shown (hidden, it measures 0 high), when the window or sidebar width
+  // changes, and when fonts finish loading. Measured once only, a post first
+  // drawn on a hidden screen would never get its "See more".
   useLayoutEffect(() => {
     const el = ref.current
-    if (el && !open) setOverflows(el.scrollHeight > el.clientHeight + 2)
+    if (!el || open) return
+    const measure = (): void => { if (el.clientHeight > 0) setOverflows(el.scrollHeight > el.clientHeight + 2) }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(el)
+    return () => observer.disconnect()
   }, [text, open])
   return (
     <div>

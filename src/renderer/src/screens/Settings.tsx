@@ -164,9 +164,9 @@ function AnalyticsCard({ isAdmin }: { isAdmin: boolean }) {
       <h2 className="mb-1 text-[14px] font-semibold">Analytics</h2>
       <p className="mb-3 text-[12.5px] text-zinc-500">Likes, replies, reposts and views of your published posts and comments are read only when someone clicks Check on the Analytics screen (the posts and comments published on the chosen day), or Refresh now on one of them. Read-only; your own actions always go first, and each platform has a daily limit to stay gentle with your accounts.</p>
       <div className="flex flex-wrap gap-4">
-        {field('linkedinPerDay', 'LinkedIn', 'page checks')}
-        {field('xPerDay', 'X', 'page checks')}
-        {field('redditPerDay', 'Reddit', 'requests')}
+        {field('linkedinPerDay', 'LinkedIn', 'posts')}
+        {field('xPerDay', 'X', 'posts')}
+        {field('redditPerDay', 'Reddit', 'posts')}
       </div>
       {isAdmin ? (
         <div className="mt-3 flex items-center gap-3"><Button variant="secondary" onClick={save} data-analytics-save>Save</Button>{msg && <span className={msg.tone === 'ok' ? 'text-[12px] text-emerald-600 dark:text-emerald-400' : 'text-[12px] text-red-600 dark:text-red-400'}>{msg.text}</span>}</div>

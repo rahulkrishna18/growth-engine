@@ -1,7 +1,7 @@
 {
   "name": "growth-engine",
   "productName": "Growth Engine",
-  "version": "0.1.0",
+  "version": "0.1.4",
   "private": true,
   "description": "Local LinkedIn, Reddit and X automation for macOS, running in the app's own Electron Chromium.",
   "main": "out/main/index.js",

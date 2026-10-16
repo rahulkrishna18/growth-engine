@@ -1,6 +1,6 @@
 // IPC channel names and the API the preload exposes as window.jsd.
 import type {
-  AnalyticsCheckState, AnalyticsData, AnalyticsDayEstimate, AnalyticsItemDetail, AnalyticsQuery, AnalyticsSettings,
+  WriteLimitsStatus, AnalyticsCheckState, AnalyticsData, AnalyticsDayEstimate, AnalyticsItemDetail, AnalyticsQuery, AnalyticsSettings,
   AccountState, ActivityEntry, AiStatus, AuthState, DashboardData, FoundPost, Report, ReportFormat, ReportQuery, PostDraft, PostDraftRequest, PromotionRequest, RegenerateOptions, ReplySuggestion, DiscoveredPost, DiscoveryResult, Job, JobOutcome, JobRequest, LogLine, NewUserInput, Platform,
   PostPage, PostQuery, PostStatus, Project, ProjectInput, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
 } from './types'
@@ -52,6 +52,7 @@ export const IPC = {
   analyticsSaveSettings: 'analytics:saveSettings',
   jobsRun: 'jobs:run',
   jobsList: 'jobs:list',
+  writeLimits: 'jobs:writeLimits',
   jobsCancel: 'jobs:cancel',
   activityList: 'activity:list',
   redditList: 'reddit:list',
@@ -137,6 +138,8 @@ export interface JsdApi {
     saveFound(projectId: string, post: FoundPost): Promise<Result<DiscoveredPost>>
   }
   jobs: {
+    // Comments and posts allowed per platform today, and when the next one is.
+    writeLimits(): Promise<WriteLimitsStatus>
     run<T = unknown>(request: JobRequest): Promise<JobOutcome<T>>
     list(): Promise<Job[]>
     cancel(id: string): Promise<boolean>

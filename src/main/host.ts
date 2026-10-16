@@ -26,7 +26,14 @@ export function runHost(): void {
   const electronMode = loadElectronMode()
   electronMode.enableCdp(app)
   app.on('window-all-closed', () => {}) // hidden windows come and go; keep running
-  process.on('disconnect', () => app.quit()) // the app quit or crashed
+  // The app quit or crashed: quit too, and never linger (a page's "leave
+  // site?" handler could hold app.quit(); a lingering process would keep the
+  // app's files locked, so Windows could not update or uninstall it).
+  const leave = (): void => { app.quit(); setTimeout(() => process.exit(0), 5000).unref() }
+  process.on('disconnect', leave)
+  // If the app was killed, the disconnect may never arrive: check that it is alive.
+  const parent = process.ppid
+  setInterval(() => { try { process.kill(parent, 0) } catch { leave() } }, 5000).unref()
 
   async function hostOp(op: string, args: Record<string, unknown>): Promise<unknown> {
     const platform = args.platform as Platform

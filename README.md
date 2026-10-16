@@ -269,9 +269,9 @@ automation/        reused POC JavaScript, unbundled (see automation/SOURCE.md)
 - **LinkedIn discovery:** each result card's link is read from the search
   page's own data (the permalink LinkedIn's Send action carries), so no
   card's menu is opened; a card without an unambiguous link there falls back
-  to Copy link. For testing it runs in a visible window
-  (`SHOW_LINKEDIN_DISCOVERY` in `automation/worker/commands.js`); Reddit, X
-  and commenting stay hidden.
+  to Copy link. It runs in a visible window only when the app runs
+  from source (`npm run dev`); installed apps keep it hidden, like all other
+  automation.
 - **Sessions:** one persistent Electron partition per platform
   (`persist:jg-<platform>`), in the app and in the host. Sign-in happens in
   the app; the cookies are then handed to the host, and copied back before
@@ -281,6 +281,13 @@ automation/        reused POC JavaScript, unbundled (see automation/SOURCE.md)
   platform. Writes are never retried automatically; a failed write that may
   have reached the site says so. All history is kept in the database (the
   Activity list shows the latest 300).
+- **Posting limits** (fixed, per platform and per connected account, so shared
+  by everyone using the app on this computer): comments at most 5 a day, 5
+  minutes apart; posts at most 5 a day, 10 minutes apart (Reddit: drafts
+  opened in Chrome, unless cancelled). Over a limit the Reply / Publish / Open
+  draft button is disabled with when the next one is allowed, and the main
+  process refuses it too (`services/write-limits.ts`). The day resets at local
+  midnight. Writes that may have reached the site count; refusals do not.
 - **Data:** `~/Library/Application Support/Growth Engine/` (sessions,
   `data/`, `logs/app.log`, `chrome-profile/` for Reddit drafts,
   `automation-host/`).

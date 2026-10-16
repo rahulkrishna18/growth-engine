@@ -43,6 +43,7 @@ const api: JsdApi = {
     discover: (projectId, platforms) => call(IPC.discoveryRun, projectId, platforms),
   },
   jobs: {
+    writeLimits: () => call(IPC.writeLimits),
     run: (request) => call(IPC.jobsRun, request),
     list: () => call(IPC.jobsList),
     cancel: (id) => call(IPC.jobsCancel, id),

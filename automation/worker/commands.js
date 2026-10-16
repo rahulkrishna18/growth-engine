@@ -7,10 +7,10 @@ const engagementCollectors = require('../vendor/engagement.js');
 
 const { fail, LABEL } = redditSession;
 const statePath = process.env.SOCIAL_SESSION_STATE;
-// For testing: LinkedIn discovery runs in a visible window so the search,
-// scrolling and reading can be watched. Set to false to hide it again (as
-// Reddit, X and LinkedIn commenting are).
-const SHOW_LINKEDIN_DISCOVERY = true;
+// LinkedIn discovery runs in a visible window only when the app runs from
+// source (npm run dev / start), so the search can be watched while developing.
+// Installed apps keep it hidden, as all other automation is.
+const SHOW_LINKEDIN_DISCOVERY = process.env.JSD_SHOW_LINKEDIN_DISCOVERY === '1';
 
 module.exports = function commandsFor({ platform, electron }) {
   const { redditStatus, requireSession } = redditSession({ social, statePath });
