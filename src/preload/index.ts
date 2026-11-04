@@ -57,6 +57,8 @@ const api: JsdApi = {
     regenerate: (postId, options) => call(IPC.aiRegenerate, postId, options),
     versions: (postId) => call(IPC.aiVersions, postId),
     draftPost: (request) => call(IPC.aiDraftPost, request),
+    setupProject: (url) => call(IPC.aiSetupProject, url),
+    cancelSetupProject: () => call(IPC.aiCancelSetupProject),
   },
   reports: {
     get: (query) => call(IPC.reportsGet, query),

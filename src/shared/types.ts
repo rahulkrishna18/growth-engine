@@ -137,6 +137,8 @@ export interface ActivityEntry {
 
 // ---- projects ----
 export type MatchingMode = 'strict' | 'high_recall'
+export const MAX_SEARCH_PHRASES = 5        // per platform, in a project
+export const MAX_POSTS_PER_PHRASE = 20     // posts read per search phrase (Reddit, X, Quick search)
 export interface PlatformFilters { sort?: string; time?: string; datePosted?: string; order?: string; limit?: number }
 export interface ProjectPlatform {
   platform: Platform
@@ -214,9 +216,13 @@ export interface PostPage {
   byPlatform: Record<Platform, number>
   byStatus: Record<PostStatus, number>
 }
+// Why found posts were left out by the project's keywords.
+export interface LeftOut { total: number; byBox: number[]; excluded: number; other: number }
 export interface DiscoveryResult {
   platform: Platform
   ok: boolean
+  searched?: number      // posts the platform search returned (each counted once)
+  leftOut?: LeftOut      // of those, not kept: missing a word from box 1, box 2… or a leave-out word
   found: number
   added: number
   updated: number
@@ -271,6 +277,16 @@ export interface AiStatus {
   keyHint?: string                               // last 4 characters of a stored key
   usage?: { day: AiUsageWindow; month: AiUsageWindow }
 }
+// AI project setup: a new project's fields filled in from its website, for
+// the person to review and edit before saving (nothing is saved here).
+export interface ProjectSetupResult {
+  input: ProjectInput
+  url: string                                   // where the site was read (after redirects)
+  pages: { url: string; title: string }[]       // the pages read
+  notes: { context: string; keywords: string; searchPhrases: string; brandRules: string }   // where each part came from
+  gaps: string[]                                // what the site did not say, to check or add
+}
+export interface ProjectSetupProgress { stage: 'reading' | 'analysing'; pages: number; current?: string }
 export const AI_MODELS: { id: string; label: string }[] = [
   { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },

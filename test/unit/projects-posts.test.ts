@@ -89,9 +89,33 @@ describe('projects', () => {
     expect(r.value.requiredKeywordGroups).toEqual([['helpdesk', 'support']])
     expect(r.value.excludeKeywords).toEqual(['hiring'])
     expect(r.value.platforms.reddit.searchQueries).toEqual(['helpdesk software, recommendations'])
-    expect(r.value.platforms.reddit.filters).toEqual({ sort: 'relevance', time: 'month', limit: 50 })
-    expect(r.value.platforms.x.filters).toEqual({ order: 'top', limit: 25 })
+    expect(r.value.platforms.reddit.filters).toEqual({ sort: 'relevance', time: 'month', limit: 20 })
+    expect(r.value.platforms.x.filters).toEqual({ order: 'top', limit: 20 })
     expect(cleanProjectInput({ ...input(), name: '   ' })).toEqual({ ok: false, error: 'Give the project a name.' })
+  })
+
+  it('saves a project only with something to search', () => {
+    const ann = user('ann', 'member')
+    const base = input()
+    const platforms = base.platforms!
+    const none = createProject(ann, { ...base, platforms: { ...platforms, reddit: { ...platforms.reddit, searchQueries: [' ', ''] } } })
+    expect(none.ok || none.error).toBe('Add at least one search phrase for Reddit, or turn it off under “Where to look”.')
+    const off = createProject(ann, { ...base, platforms: { ...platforms, reddit: { ...platforms.reddit, enabled: false }, x: { ...platforms.x, enabled: false } } })
+    expect(off.ok || off.error).toMatch(/Add at least one search phrase under/)
+    const emptyOn = createProject(ann, { ...base, platforms: { ...platforms, x: { ...platforms.x, enabled: true, searchQueries: [] } } })
+    expect(emptyOn.ok || emptyOn.error).toMatch(/for X, or turn it off/)
+    expect(createProject(ann, base).ok).toBe(true)
+  })
+
+  it('keeps at most 5 search phrases per platform and 20 posts per phrase', () => {
+    const base = input()
+    const platforms = base.platforms!
+    const many = Array.from({ length: 8 }, (_, i) => `phrase ${i + 1}`)
+    const r = cleanProjectInput({ ...base, platforms: { ...platforms, x: { ...platforms.x, searchQueries: many, filters: { limit: 7 } } } })
+    if (!r.ok) throw new Error(r.error)
+    expect(r.value.platforms.x.searchQueries).toEqual(many.slice(0, 5))
+    expect(r.value.platforms.x.filters.limit).toBe(7)
+    expect(r.value.platforms.reddit.filters.limit).toBe(20)
   })
 
   it('owners and administrators only; deleting hides it and moves the current project', () => {
@@ -122,7 +146,7 @@ describe('projects', () => {
     expect(discoveryConfig(p.value, 'reddit')).toEqual({
       queries: ['helpdesk software, recommendations'],
       keywords: { requiredKeywordGroups: [['helpdesk', 'support'], ['small team']], excludeKeywords: ['hiring', 'meme'], matchingMode: 'high_recall' },
-      filters: { sort: 'relevance', time: 'month', limit: 50 },
+      filters: { sort: 'relevance', time: 'month', limit: 20 },
     })
   })
 })

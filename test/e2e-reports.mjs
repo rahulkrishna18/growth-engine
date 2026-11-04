@@ -54,7 +54,7 @@ try {
   await win.waitForSelector('[data-user-name]', { timeout: 15000 })
   const firstScreen = await win.locator('[data-dashboard]').isVisible({ timeout: 10000 }).catch(() => false) || await win.waitForSelector('[data-dashboard]', { timeout: 10000 }).then(() => true).catch(() => false)
   const max = await win.evaluate(() => window.jsd.users.create({ name: 'Max Member', email: 'max@example.com', password: 'member pass 1', role: 'member' }))
-  const pa = await win.evaluate(() => window.jsd.projects.create({ name: 'Helpdesk Copilot', description: 'd', context: '', brandRules: '', matchingMode: 'strict', requiredKeywordGroups: [], excludeKeywords: [], autoGenerate: false, platforms: {} }))
+  const pa = await win.evaluate(() => window.jsd.projects.create({ name: 'Helpdesk Copilot', description: 'd', context: '', brandRules: '', matchingMode: 'strict', requiredKeywordGroups: [], excludeKeywords: [], autoGenerate: false, platforms: { reddit: { platform: 'reddit', enabled: true, searchQueries: ['helpdesk'], requiredKeywordGroups: [], excludeKeywords: [], filters: {} } } }))
   const ada = withDb((d) => d.prepare("SELECT id FROM users WHERE email = 'ada@example.com'").get().id)
   const PA = pa.value.id
 

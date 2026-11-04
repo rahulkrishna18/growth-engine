@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, FolderKanban, Inbox as InboxIcon, Radar, Search } from 'lucide-react'
-import { PLATFORMS, PLATFORM_LABEL, type DiscoveryResult, type Platform, type PostAiFilter, type PostPage, type PostSort, type PostStatus } from '@shared/types'
+import { PLATFORMS, PLATFORM_LABEL, type DiscoveryResult, type LeftOut, type Platform, type PostAiFilter, type PostPage, type PostSort, type PostStatus } from '@shared/types'
 import { PostCard } from '../components/PostCard'
 import { Badge, Button, EmptyState, Input, Notice, PageHeader, PlatformMark, Segmented, Select, cx } from '../components/ui'
 import { useStore } from '../lib/store'
@@ -75,10 +75,20 @@ export function Inbox({ onOpenProjects }: { onOpenProjects(): void }) {
             <div key={r.platform} className={cx('flex items-start gap-2 rounded-lg border px-3 py-2.5 text-[12.5px]', r.ok ? 'border-zinc-200 bg-white dark:border-zinc-800 dark:bg-zinc-900' : 'border-red-200 bg-red-50 dark:border-red-900 dark:bg-red-950')}>
               <PlatformMark platform={r.platform} size="sm" />
               <div className="min-w-0">{r.ok
-                ? <><b>{r.added} new</b> of {r.found} found{r.updated ? ` · ${r.updated} seen before` : ''}{r.duplicates ? ` · ${r.duplicates} duplicates` : ''}</>
+                ? <>
+                  <div><b>{r.added} new</b> of {r.found} kept{r.updated ? ` · ${r.updated} seen before` : ''}{r.duplicates ? ` · ${r.duplicates} duplicates` : ''}</div>
+                  {r.searched !== undefined && <div className="mt-0.5 text-zinc-500" data-left-out={r.platform}>{r.searched} returned by the search{r.leftOut?.total ? `; ${r.leftOut.total} left out: ${leftOutText(r.leftOut)}` : ''}</div>}
+                </>
                 : <span className="text-red-700 dark:text-red-300">{r.error}</span>}</div>
             </div>
           ))}
+        </div>
+      )}
+      {results?.some(mostlyLeftOut) && (
+        <div className="mb-4" data-keyword-hint>
+          <Notice tone="warn" actions={<Button variant="secondary" onClick={onOpenProjects}>Edit project</Button>}>
+            The project's keywords left out most of what the search returned{currentProject.matchingMode === 'strict' ? ': with Strict matching a post needs a word from every keyword box. Try Broad matching, or add more words and shorter forms to the boxes.' : '. Add more words and shorter forms to keyword box 1, or check the leave-out words.'}
+          </Notice>
         </div>
       )}
       {error && <div className="mb-4"><Notice tone="bad">{error}</Notice></div>}
@@ -144,3 +154,13 @@ export function Inbox({ onOpenProjects }: { onOpenProjects(): void }) {
     </div>
   )
 }
+
+// "51 missing a word from box 1, 38 from box 2, 9 leave-out words"
+function leftOutText(l: LeftOut): string {
+  const parts = l.byBox.map((n, i) => (n ? `${n} ${i === l.byBox.findIndex(Boolean) ? 'missing a word from ' : 'from '}box ${i + 1}` : '')).filter(Boolean)
+  if (l.excluded) parts.push(`${l.excluded} with a leave-out word`)
+  if (l.other) parts.push(`${l.other} other`)
+  return parts.join(', ')
+}
+// Enough posts to judge, and the keywords kept under a fifth of them.
+const mostlyLeftOut = (r: DiscoveryResult): boolean => r.ok && r.searched !== undefined && r.searched >= 10 && (r.leftOut?.total ?? 0) >= r.searched * 0.8

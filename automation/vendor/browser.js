@@ -259,15 +259,35 @@ async function saveSession() {
   await context.storageState({ path: statePath });
   fs.chmodSync(statePath, 0o600);
 }
+// Found against kept, and why posts were left out, per discovery run: the
+// caller registers a tally for its product object (discovery runs on
+// different platforms can overlap); each post is counted once.
+const eligibilityTallies = new WeakMap();
+function trackEligibility(product) {
+  const tally = { found: 0, kept: 0, reasons: {}, seen: new Set() };
+  eligibilityTallies.set(product, tally);
+  return () => ({ found: tally.found, kept: tally.kept, reasons: tally.reasons });
+}
+function judge(post, product) {
+  const result = strictRelevance(`${post.title} ${post.body || post.excerpt || ''}`, product);
+  const tally = eligibilityTallies.get(product);
+  const key = post.url || `${post.title} ${post.body || post.excerpt || ''}`;
+  if (tally && !tally.seen.has(key)) {
+    tally.seen.add(key);
+    tally.found += 1;
+    if (result.eligible) tally.kept += 1;
+    else tally.reasons[result.reason] = (tally.reasons[result.reason] || 0) + 1;
+  }
+  return result;
+}
 function strict(post, product) {
-  const text = `${post.title} ${post.body || post.excerpt || ''}`;
-  return strictRelevance(text, product).eligible;
+  return judge(post, product).eligible;
 }
 function filterRedditEligibility(posts, product, query) {
   const rejectionReasons = new Map();
   const eligible = [];
   for (const post of posts) {
-    const result = strictRelevance(`${post.title} ${post.body || post.excerpt || ''}`, product);
+    const result = judge(post, product);
     if (result.eligible) eligible.push({ ...post, query, priorityMatches: result.priorityMatches || [] });
     else rejectionReasons.set(result.reason, (rejectionReasons.get(result.reason) || 0) + 1);
   }
@@ -1738,4 +1758,4 @@ async function commentIdentity(platform, page, { url, text, profile, earlier, cr
   }
   return null;
 }
-module.exports = { connect, logout, cleanupPersistentPages, closeCdpPageTargets, connectOverCdp, platformFromUrl, redditSearch, linkedInSearch, linkedInSearchMany, xSearch, collectScrollPasses, runLinkedInQueries, linkedInProfile, linkedInPermalinksFromPayload, openLinkedInSearch, buildLinkedInSearchUrl, buildRedditSearchUrl, buildXSearchUrl, expandXPostText, xDetailPostText, hydrateXPostBodies, collectXNoteTweetTexts, captureXSearchTexts, extractXArticles, xStatusId, linkedInUrl, xPostUrl, redditPostUrl, comment, commentLengthLimit, xReplyEditor, submitXReply, xPostComposerEditor, submitXPost, createdTweetFromPayload, verifyXPublishedPost, deleteXPost, publishXPost, publishRedditPost, deleteRedditPost, publishLinkedInPost, editLinkedInPost, deleteLinkedInPost, strict, status, connectionStatus, connectionsFromCookies, redditSessionFromHtml, verifiedConnections, verifyConnection, cdpEndpoint };
+module.exports = { connect, logout, cleanupPersistentPages, closeCdpPageTargets, connectOverCdp, platformFromUrl, redditSearch, linkedInSearch, linkedInSearchMany, xSearch, collectScrollPasses, runLinkedInQueries, linkedInProfile, linkedInPermalinksFromPayload, openLinkedInSearch, buildLinkedInSearchUrl, buildRedditSearchUrl, buildXSearchUrl, expandXPostText, xDetailPostText, hydrateXPostBodies, collectXNoteTweetTexts, captureXSearchTexts, extractXArticles, xStatusId, linkedInUrl, xPostUrl, redditPostUrl, comment, commentLengthLimit, xReplyEditor, submitXReply, xPostComposerEditor, submitXPost, createdTweetFromPayload, verifyXPublishedPost, deleteXPost, publishXPost, publishRedditPost, deleteRedditPost, publishLinkedInPost, editLinkedInPost, deleteLinkedInPost, strict, trackEligibility, status, connectionStatus, connectionsFromCookies, redditSessionFromHtml, verifiedConnections, verifyConnection, cdpEndpoint };

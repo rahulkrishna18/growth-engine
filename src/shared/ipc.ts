@@ -2,7 +2,7 @@
 import type {
   WriteLimitsStatus, AnalyticsCheckState, AnalyticsData, AnalyticsDayEstimate, AnalyticsItemDetail, AnalyticsQuery, AnalyticsSettings,
   AccountState, ActivityEntry, AiStatus, AuthState, DashboardData, FoundPost, Report, ReportFormat, ReportQuery, PostDraft, PostDraftRequest, PromotionRequest, RegenerateOptions, ReplySuggestion, DiscoveredPost, DiscoveryResult, Job, JobOutcome, JobRequest, LogLine, NewUserInput, Platform,
-  PostPage, PostQuery, PostStatus, Project, ProjectInput, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
+  PostPage, PostQuery, PostStatus, Project, ProjectInput, ProjectSetupProgress, ProjectSetupResult, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
 } from './types'
 
 export const IPC = {
@@ -39,6 +39,8 @@ export const IPC = {
   aiRegenerate: 'ai:regenerate',
   aiVersions: 'ai:versions',
   aiDraftPost: 'ai:draftPost',
+  aiSetupProject: 'ai:setupProject',
+  aiCancelSetupProject: 'ai:cancelSetupProject',
   reportsGet: 'reports:get',
   reportsExport: 'reports:export',
   dashboardGet: 'dashboard:get',
@@ -84,6 +86,7 @@ export const EVENTS = {
   log: 'event:log',
   analytics: 'event:analytics',
   analyticsCheck: 'event:analyticsCheck',
+  projectSetup: 'event:projectSetup',
 } as const
 export interface EventPayloads {
   auth: AuthState
@@ -96,6 +99,7 @@ export interface EventPayloads {
   log: LogLine
   analytics: null          // tracked items or their numbers changed
   analyticsCheck: AnalyticsCheckState | null   // progress of a day's check
+  projectSetup: ProjectSetupProgress | null    // progress of AI setup from a website (null: finished)
 }
 
 export interface JsdApi {
@@ -153,6 +157,9 @@ export interface JsdApi {
     regenerate(postId: string, options?: RegenerateOptions): Promise<Result<ReplySuggestion>>
     versions(postId: string): Promise<Result<ReplySuggestion[]>>
     draftPost(request: PostDraftRequest): Promise<Result<PostDraft>>
+    // A new project's fields from its website, to review before saving (progress: the projectSetup event).
+    setupProject(url: string): Promise<Result<ProjectSetupResult>>
+    cancelSetupProject(): Promise<void>
   }
   reports: {
     get(query: ReportQuery): Promise<Result<Report>>

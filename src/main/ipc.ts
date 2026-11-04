@@ -33,6 +33,7 @@ import { saveReport } from './services/report-export'
 import { aiStatusBase, saveApiKey, saveModel } from './services/ai/config'
 import { testAi } from './services/ai/client'
 import { draftPost, regenerateReply, replyVersions, suggestReply } from './services/ai/drafter'
+import { cancelSetup, setupFromWebsite } from './services/ai/project-setup'
 import { AI_MODELS, type AiStatus, type PostDraftRequest, type PromotionRequest, type RegenerateOptions } from '@shared/types'
 
 // A PDF lists at most this many actions (the CSV lists all).
@@ -162,6 +163,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle(IPC.aiRegenerate, (u, postId: string, options?: RegenerateOptions) => regenerateReply(u, String(postId), options || {}))
   handle(IPC.aiVersions, (u, postId: string) => replyVersions(u, String(postId)))
   handle(IPC.aiDraftPost, (u, request: PostDraftRequest) => draftPost(u, request || ({} as PostDraftRequest)))
+  handle(IPC.aiSetupProject, (u, url: string) => setupFromWebsite(u, String(url ?? ''), (p) => send('projectSetup', p)))
+  handle(IPC.aiCancelSetupProject, (u) => cancelSetup(u))
 
   // ---- reports and dashboard (members: their own actions; administrators: everyone's) ----
   const savedFiles = new Set<string>() // what "Show in Finder" may reveal

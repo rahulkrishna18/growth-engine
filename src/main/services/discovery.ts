@@ -4,8 +4,8 @@
 // and saved without duplicates. Reddit then gets its counts and exact times
 // by ID in one batched request.
 import { createHash } from 'node:crypto'
-import { contentKey, keywordMatches, normalizeFoundPost, type RawFoundPost } from '@shared/normalize'
-import { PLATFORMS, PLATFORM_LABEL, type DiscoveredPost, type DiscoveryResult, type Platform, type Project, type PublicUser, type Result } from '@shared/types'
+import { contentKey, keywordMatches, leftOut, normalizeFoundPost, type Eligibility, type RawFoundPost } from '@shared/normalize'
+import { MAX_POSTS_PER_PHRASE, PLATFORMS, PLATFORM_LABEL, type DiscoveredPost, type DiscoveryResult, type Platform, type Project, type PublicUser, type Result } from '@shared/types'
 import { db } from '../db'
 import { logActivity } from '../db/repos/activity'
 import { applyRedditCounts, getPost, upsertPosts, type IncomingPost } from '../db/repos/posts'
@@ -35,10 +35,10 @@ export async function discoverProject(user: PublicUser, projectId: string, only?
 
 async function discoverOne(user: PublicUser, project: Project, platform: Platform): Promise<DiscoveryResult> {
   const cfg = discoveryConfig(project, platform)
-  const r = await jobQueue().enqueue<{ posts: RawFoundPost[]; ms: number }>({
+  const r = await jobQueue().enqueue<{ posts: RawFoundPost[]; ms: number; eligibility?: Eligibility }>({
     kind: 'discover', platform, userId: user.id, projectId: project.id,
     label: `Discover · ${project.name} · ${PLATFORM_LABEL[platform]}`,
-    args: { queries: cfg.queries, keywords: cfg.keywords, filters: cfg.filters, limit: cfg.filters.limit ?? 25 },
+    args: { queries: cfg.queries, keywords: cfg.keywords, filters: cfg.filters, limit: cfg.filters.limit ?? MAX_POSTS_PER_PHRASE },
   })
   if (!r.ok) {
     logActivity(db(), { userId: user.id, userName: user.name, projectId: project.id, platform, action: 'discovery_run', status: 'failure', detail: r.error })
@@ -51,7 +51,9 @@ async function discoverOne(user: PublicUser, project: Project, platform: Platfor
   // "Suggest replies automatically" (off by default): new posts only, in the background.
   if (project.autoGenerate && saved.added.length && aiStatusBase().configured) autoSuggest(user, project.id, saved.added)
   const result: DiscoveryResult = { platform, ok: true, found: incoming.length, added: saved.added.length, updated: saved.updated.length, duplicates: saved.duplicates }
-  logActivity(db(), { userId: user.id, userName: user.name, projectId: project.id, platform, action: 'discovery_run', detail: `${result.found} found, ${result.added} new, ${result.updated} seen before, ${result.duplicates} duplicates` })
+  if (r.value.eligibility) { result.searched = r.value.eligibility.found; result.leftOut = leftOut(r.value.eligibility) }
+  const searched = result.searched !== undefined ? `${result.searched} returned by the search, ` : ''
+  logActivity(db(), { userId: user.id, userName: user.name, projectId: project.id, platform, action: 'discovery_run', detail: `${searched}${result.found} kept, ${result.added} new, ${result.updated} seen before, ${result.duplicates} duplicates` })
   return result
 }
 

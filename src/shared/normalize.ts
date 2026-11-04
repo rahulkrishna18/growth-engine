@@ -6,7 +6,7 @@
 // "Follow"), ends with its footer (attachment text, "… more", counts printed
 // twice, "Like / Comment / Repost / Send"), and `title` repeats the whole
 // card on one line. That is what showed each post twice.
-import type { EngagementCounts, Platform } from './types'
+import type { EngagementCounts, LeftOut, Platform } from './types'
 
 export interface RawFoundPost {
   platform: Platform
@@ -183,4 +183,20 @@ export function contentKey(p: Pick<CleanPost, 'title' | 'body' | 'externalId'>):
 // Which configured keywords a post matched, per group (for "why this post").
 export function keywordMatches(text: string, groups: string[][], contains: (text: string, keyword: string) => boolean): string[][] {
   return groups.map((g) => g.filter((k) => contains(text, k)))
+}
+
+// The worker's reasons ("Missing required keyword match from group 2.",
+// "Matches excluded keyword …") as counts per keyword box.
+export interface Eligibility { found: number; kept: number; reasons: Record<string, number> }
+export function leftOut(e: Eligibility): LeftOut {
+  const out: LeftOut = { total: 0, byBox: [], excluded: 0, other: 0 }
+  for (const [reason, n] of Object.entries(e.reasons || {})) {
+    out.total += n
+    const box = /group (\d+)/.exec(reason)
+    if (box) { const i = Number(box[1]) - 1; out.byBox[i] = (out.byBox[i] || 0) + n }
+    else if (/excluded keyword/i.test(reason)) out.excluded += n
+    else out.other += n
+  }
+  out.byBox = Array.from({ length: out.byBox.length }, (_, i) => out.byBox[i] || 0)
+  return out
 }

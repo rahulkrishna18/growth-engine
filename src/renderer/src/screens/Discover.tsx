@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { ExternalLink, Lightbulb, MessageSquare, Search, Send, Sparkles } from 'lucide-react'
-import { PLATFORMS, PLATFORM_LABEL, type DiscoveredPost, type FoundPost, type Platform } from '@shared/types'
+import { MAX_POSTS_PER_PHRASE, PLATFORMS, PLATFORM_LABEL, type DiscoveredPost, type FoundPost, type Platform } from '@shared/types'
 import { normalizeFoundPost, type RawFoundPost } from '@shared/normalize'
 import { Engagement, ExpandableText } from '../components/PostCard'
 import { ReplyPanel } from '../components/ReplyPanel'
@@ -60,7 +60,7 @@ export function Discover() {
             {platform === 'linkedin' && <Field label="Date posted" className="w-40"><Select value={datePosted} onChange={(e) => setDatePosted(e.target.value)}>
               <option value="">any time</option><option value="past-24h">past 24 hours</option><option value="past-week">past week</option><option value="past-month">past month</option></Select></Field>}
             {platform === 'x' && <Field label="Order" className="w-32"><Select value={order} onChange={(e) => setOrder(e.target.value)}><option value="latest">latest</option><option value="top">top</option></Select></Field>}
-            {platform !== 'linkedin' && <Field label="Limit per phrase" className="w-32"><Input type="number" min={1} max={50} value={limit} onChange={(e) => setLimit(Number(e.target.value) || 10)} /></Field>}
+            {platform !== 'linkedin' && <Field label="Limit per phrase" className="w-32"><Input type="number" min={1} max={MAX_POSTS_PER_PHRASE} value={limit} onChange={(e) => setLimit(Math.min(MAX_POSTS_PER_PHRASE, Number(e.target.value) || 10))} /></Field>}
             <Button type="submit" busy={busy} icon={<Search className="size-4" />} className="ml-auto" data-search>Search</Button>
           </div>
         </form>

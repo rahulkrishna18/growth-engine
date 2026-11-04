@@ -3,7 +3,8 @@
 // Input cleaning follows the Growth Engine's server/social/config.js.
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { PLATFORMS, type MatchingMode, type Platform, type PlatformFilters, type Project, type ProjectInput, type ProjectPlatform, type PublicUser, type Result } from '@shared/types'
+import { MAX_POSTS_PER_PHRASE, MAX_SEARCH_PHRASES, PLATFORMS, type MatchingMode, type Platform, type PlatformFilters, type Project, type ProjectInput, type ProjectPlatform, type PublicUser, type Result } from '@shared/types'
+import { searchSetupError } from '@shared/project-rules'
 import { db } from '../db'
 import { logActivity } from '../db/repos/activity'
 import { emptyPlatform, getProjectRow, insertProject, listProjectRows, softDeleteProject, toProject, updateProject as updateRow, type ProjectRow } from '../db/repos/projects'
@@ -33,12 +34,12 @@ export function cleanGroups(value: unknown): string[][] {
   return groups.map((g) => cleanStrings(g, MAX_GROUP_OPTIONS)).filter((g) => g.length).slice(0, MAX_GROUPS)
 }
 const pick = <T extends string>(v: unknown, allowed: readonly T[], fallback?: T): T | undefined => (allowed.includes(v as T) ? (v as T) : fallback)
-const limitOf = (v: unknown): number | undefined => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(50, n) : undefined }
+const limitOf = (v: unknown): number | undefined => { const n = Math.round(Number(v)); return Number.isFinite(n) && n > 0 ? Math.min(MAX_POSTS_PER_PHRASE, n) : undefined }
 
 export function cleanFilters(platform: Platform, f: PlatformFilters = {}): PlatformFilters {
-  if (platform === 'reddit') return strip({ sort: pick(f.sort, ['relevance', 'new', 'hot', 'top', 'comments'] as const, 'relevance'), time: pick(f.time, ['hour', 'day', 'week', 'month', 'year', 'all'] as const, 'week'), limit: limitOf(f.limit) ?? 25 })
+  if (platform === 'reddit') return strip({ sort: pick(f.sort, ['relevance', 'new', 'hot', 'top', 'comments'] as const, 'relevance'), time: pick(f.time, ['hour', 'day', 'week', 'month', 'year', 'all'] as const, 'week'), limit: limitOf(f.limit) ?? MAX_POSTS_PER_PHRASE })
   if (platform === 'linkedin') return strip({ datePosted: pick(f.datePosted, ['', 'past-24h', 'past-week', 'past-month'] as const, '') })
-  return strip({ order: pick(f.order, ['latest', 'top'] as const, 'latest'), limit: limitOf(f.limit) ?? 25 })
+  return strip({ order: pick(f.order, ['latest', 'top'] as const, 'latest'), limit: limitOf(f.limit) ?? MAX_POSTS_PER_PHRASE })
 }
 const strip = (o: PlatformFilters): PlatformFilters => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as PlatformFilters
 
@@ -51,7 +52,7 @@ export function cleanProjectInput(input: Partial<ProjectInput>): Result<ProjectI
   for (const platform of PLATFORMS) {
     const p = (input.platforms && input.platforms[platform]) || emptyPlatform(platform)
     platforms[platform] = {
-      platform, enabled: !!p.enabled, searchQueries: cleanStrings(p.searchQueries, 20),
+      platform, enabled: !!p.enabled, searchQueries: cleanStrings(p.searchQueries, MAX_SEARCH_PHRASES),
       requiredKeywordGroups: cleanGroups(p.requiredKeywordGroups), excludeKeywords: cleanStrings(p.excludeKeywords), filters: cleanFilters(platform, p.filters),
     }
   }
@@ -71,7 +72,7 @@ export function cleanProjectInput(input: Partial<ProjectInput>): Result<ProjectI
 export function discoveryConfig(project: Project, platform: Platform): { queries: string[]; keywords: { requiredKeywordGroups: string[][]; excludeKeywords: string[]; matchingMode: MatchingMode }; filters: PlatformFilters } {
   const p = project.platforms[platform]
   return {
-    queries: p.searchQueries,
+    queries: p.searchQueries.slice(0, MAX_SEARCH_PHRASES), // projects saved before the limit may have more
     keywords: {
       requiredKeywordGroups: [...project.requiredKeywordGroups, ...p.requiredKeywordGroups],
       excludeKeywords: cleanStrings([...project.excludeKeywords, ...p.excludeKeywords]),
@@ -95,6 +96,8 @@ export function listProjects(user: PublicUser): Project[] {
 export function createProject(user: PublicUser, input: Partial<ProjectInput>): Result<Project> {
   const clean = cleanProjectInput(input)
   if (!clean.ok) return clean
+  const missing = searchSetupError(clean.value.platforms)
+  if (missing) return { ok: false, error: missing, code: 'NO_SEARCH_PHRASES' }
   const id = randomUUID()
   insertProject(db(), id, user.id, clean.value)
   logActivity(db(), { userId: user.id, userName: user.name, projectId: id, action: 'project_created', entityType: 'project', entityId: id, detail: clean.value.name })
@@ -110,6 +113,8 @@ export function updateProject(user: PublicUser, id: string, input: Partial<Proje
   if (!projectFor(user, id)) return { ok: false, error: 'That project does not exist or is not yours.' }
   const clean = cleanProjectInput(input)
   if (!clean.ok) return clean
+  const missing = searchSetupError(clean.value.platforms)
+  if (missing) return { ok: false, error: missing, code: 'NO_SEARCH_PHRASES' }
   updateRow(db(), id, clean.value)
   logActivity(db(), { userId: user.id, userName: user.name, projectId: id, action: 'project_updated', entityType: 'project', entityId: id, detail: clean.value.name })
   projectEvents.emit('changed', user.id)

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { ArrowLeft, FolderKanban, Inbox as InboxIcon, Pencil, Plus, Trash2 } from 'lucide-react'
-import { PLATFORMS, PLATFORM_LABEL, type Platform, type Project, type ProjectInput, type ProjectPlatform } from '@shared/types'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { ArrowLeft, FolderKanban, Globe, Inbox as InboxIcon, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
+import { MAX_POSTS_PER_PHRASE, MAX_SEARCH_PHRASES, PLATFORMS, PLATFORM_LABEL, type Platform, type Project, type ProjectInput, type ProjectPlatform, type ProjectSetupProgress, type ProjectSetupResult } from '@shared/types'
+import { searchSetupError } from '@shared/project-rules'
 import { Badge, Button, Card, EmptyState, Field, Input, Notice, PageHeader, PlatformMark, Segmented, Select, Textarea, cx } from '../components/ui'
 import { timeAgo } from '../lib/format'
 import { useStore } from '../lib/store'
@@ -53,37 +54,47 @@ export function Projects({ onOpenInbox }: { onOpenInbox(): void }) {
   )
 }
 
-const blankPlatform = (platform: Platform): ProjectPlatform => ({ platform, enabled: true, searchQueries: [], requiredKeywordGroups: [], excludeKeywords: [], filters: {} })
+// A platform is turned on by its first search phrase (see setPhrase).
+const blankPlatform = (platform: Platform): ProjectPlatform => ({ platform, enabled: false, searchQueries: [], requiredKeywordGroups: [], excludeKeywords: [], filters: {} })
 const toInput = (p: Project | null): ProjectInput => p
   ? { name: p.name, description: p.description, context: p.context, brandRules: p.brandRules, matchingMode: p.matchingMode, requiredKeywordGroups: p.requiredKeywordGroups, excludeKeywords: p.excludeKeywords, autoGenerate: p.autoGenerate, platforms: p.platforms }
-  : { name: '', description: '', context: '', brandRules: '', matchingMode: 'strict', requiredKeywordGroups: [], excludeKeywords: [], autoGenerate: false, platforms: { linkedin: blankPlatform('linkedin'), reddit: blankPlatform('reddit'), x: blankPlatform('x') } }
+  : { name: '', description: '', context: '', brandRules: '', matchingMode: 'high_recall', requiredKeywordGroups: [], excludeKeywords: [], autoGenerate: false, platforms: { linkedin: blankPlatform('linkedin'), reddit: blankPlatform('reddit'), x: blankPlatform('x') } }
 // Editing text: groups are lines ("a, b, c" = any of), lists are lines or commas.
-const groupsToText = (g: string[][]): string => g.map((x) => x.join(', ')).join('\n')
-const textToGroups = (t: string): string[][] => t.split('\n').map((l) => l.split(',').map((s) => s.trim()).filter(Boolean)).filter((g) => g.length)
+// Keyword groups: one box each, words separated by commas. Two boxes; a
+// project saved earlier with more groups shows them all.
+const groupsToTexts = (g: string[][]): string[] => [...g.map((x) => x.join(', ')), '', ''].slice(0, Math.max(2, g.length))
+const textsToGroups = (t: string[]): string[][] => t.map((l) => l.split(',').map((s) => s.trim()).filter(Boolean)).filter((g) => g.length)
+// Search phrases: a fixed set of boxes per platform.
+const toPhrases = (q: string[]): string[] => [...q, ...Array<string>(MAX_SEARCH_PHRASES).fill('')].slice(0, MAX_SEARCH_PHRASES)
+const phrasesOf = (p: ProjectInput['platforms']): Record<Platform, string[]> => Object.fromEntries(PLATFORMS.map((pl) => [pl, toPhrases(p[pl].searchQueries)])) as Record<Platform, string[]>
 const listToText = (l: string[]): string => l.join('\n')
 const textToList = (t: string): string[] => t.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
-const textToLines = (t: string): string[] => t.split('\n').map((s) => s.trim()).filter(Boolean) // phrases may contain commas
 
 function ProjectEditor({ project, onDone }: { project: Project | null; onDone(): void }) {
   const { setCurrentProject } = useStore()
   const initial = toInput(project)
   const [form, setForm] = useState<ProjectInput>(initial)
-  const [groupsText, setGroupsText] = useState(groupsToText(initial.requiredKeywordGroups))
+  const [groupTexts, setGroupTexts] = useState(groupsToTexts(initial.requiredKeywordGroups))
   const [excludeText, setExcludeText] = useState(listToText(initial.excludeKeywords))
-  const [queryText, setQueryText] = useState<Record<Platform, string>>(Object.fromEntries(PLATFORMS.map((p) => [p, listToText(initial.platforms[p].searchQueries)])) as Record<Platform, string>)
+  const [phrases, setPhrases] = useState<Record<Platform, string[]>>(phrasesOf(initial.platforms))
   const [tab, setTab] = useState<Platform>('reddit')
+  // New projects: filled in by hand, or by AI from the product's website and then reviewed here.
+  const [mode, setMode] = useState<'manual' | 'website'>('manual')
+  const [setup, setSetup] = useState<ProjectSetupResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  useEffect(() => { setError('') }, [form])
+  useEffect(() => { setError('') }, [form, phrases])
   const set = <K extends keyof ProjectInput>(key: K, value: ProjectInput[K]): void => setForm((f) => ({ ...f, [key]: value }))
   const setPlatform = (p: Platform, patch: Partial<ProjectPlatform>): void => setForm((f) => ({ ...f, platforms: { ...f.platforms, [p]: { ...f.platforms[p], ...patch } } }))
   const setFilter = (p: Platform, key: string, value: string | number): void => setPlatform(p, { filters: { ...form.platforms[p].filters, [key]: value } })
 
   const save = async () => {
     const input: ProjectInput = {
-      ...form, requiredKeywordGroups: textToGroups(groupsText), excludeKeywords: textToList(excludeText),
-      platforms: Object.fromEntries(PLATFORMS.map((p) => [p, { ...form.platforms[p], searchQueries: textToLines(queryText[p]) }])) as ProjectInput['platforms'],
+      ...form, requiredKeywordGroups: textsToGroups(groupTexts), excludeKeywords: textToList(excludeText),
+      platforms: Object.fromEntries(PLATFORMS.map((p) => [p, { ...form.platforms[p], searchQueries: phrases[p].map((q) => q.trim()).filter(Boolean) }])) as ProjectInput['platforms'],
     }
+    const missing = searchSetupError(input.platforms)
+    if (missing) { setError(missing); return }
     setBusy(true)
     const r = project ? await window.jsd.projects.update(project.id, input) : await window.jsd.projects.create(input)
     setBusy(false)
@@ -97,12 +108,64 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
     if (r.ok) onDone(); else setError(r.error)
   }
   const pf = form.platforms[tab]
+  const entered = !!(form.name.trim() || form.description.trim() || form.context.trim() || form.brandRules.trim() || groupTexts.some((g) => g.trim()) || excludeText.trim() || PLATFORMS.some((p) => phrases[p].some((q) => q.trim())))
+  const applySetup = async (r: ProjectSetupResult) => {
+    if (entered && !setup && !await window.jsd.system.confirm('Replace what you entered with the AI setup?', 'The fields are filled in from the website. You can still edit everything before saving.')) return
+    const input = r.input
+    setForm(input)
+    setGroupTexts(groupsToTexts(input.requiredKeywordGroups))
+    setExcludeText(listToText(input.excludeKeywords))
+    setPhrases(phrasesOf(input.platforms))
+    setSetup(r)
+  }
+  const note = (text: string | undefined) => setup && text ? <AiNote>{text}</AiNote> : null
+  const showForm = !!project || mode === 'manual' || !!setup
+  const setGroup = (i: number, text: string): void => setGroupTexts((g) => g.map((x, j) => (j === i ? text : x)))
+  // The first phrase turns the platform on and removing the last turns it off; the box can still pause it.
+  const setPhrase = (i: number, text: string): void => {
+    const next = phrases[tab].map((x, j) => (j === i ? text : x))
+    const had = phrases[tab].some((q) => q.trim()), has = next.some((q) => q.trim())
+    setPhrases((q) => ({ ...q, [tab]: next }))
+    if (had !== has) setPlatform(tab, { enabled: has })
+  }
+  const countOf = (p: Platform): number => phrases[p].filter((q) => q.trim()).length
+  const filled = phrases[tab].filter((q) => q.trim()).length
+  const dropped = project ? project.platforms[tab].searchQueries.length - MAX_SEARCH_PHRASES : 0 // saved before the limit
 
   return (
     <div data-project-editor>
       <button onClick={onDone} className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"><ArrowLeft className="size-4" /> Projects</button>
       <PageHeader title={project ? `Edit ${project.name}` : 'New project'} subtitle="Discovery uses the keywords and search phrases. The context and brand rules guide AI-written replies and posts." />
       <div className="grid gap-5">
+        {!project && (
+          <Card>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-[14px] font-semibold">How to set it up</h2>
+                <p className="text-[12.5px] text-zinc-500">Fill in every field yourself, or let AI read the product's website and fill them in for you to review.</p>
+              </div>
+              <div data-setup-mode>
+                <Segmented value={mode} onChange={setMode} options={[
+                  { value: 'manual', label: <><Pencil className="size-3.5" />Manual setup</> },
+                  { value: 'website', label: <><Sparkles className="size-3.5" />AI setup from website</> },
+                ]} />
+              </div>
+            </div>
+            {mode === 'website' && !setup && <WebsiteSetup onResult={applySetup} />}
+            {setup && (
+              <div className="mt-4" data-setup-summary>
+                <Notice tone="warn" actions={<Button variant="ghost" onClick={() => { setSetup(null); setMode('website') }} data-setup-again>Read again</Button>}>
+                  <p>Filled in from <b>{hostOf(setup.url)}</b> ({setup.pages.length} {setup.pages.length === 1 ? 'page' : 'pages'} read). Check every field before you create the project: replies will claim only what Context says.</p>
+                  {setup.gaps.length > 0 && <>
+                    <p className="mt-2 font-medium">The website did not make clear:</p>
+                    <ul className="mt-1 list-disc pl-5" data-setup-gaps>{setup.gaps.map((g) => <li key={g}>{g}</li>)}</ul>
+                  </>}
+                </Notice>
+              </div>
+            )}
+          </Card>
+        )}
+        {showForm && <>
         <Card>
           <h2 className="mb-3 text-[14px] font-semibold">Basics</h2>
           <div className="grid gap-4">
@@ -114,9 +177,11 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
         <Card>
           <h2 className="mb-1 text-[14px] font-semibold">For AI-written replies</h2>
           <p className="mb-3 text-[12.5px] text-zinc-500">The facts a reply or post may rely on; anything not written here will not be claimed.</p>
+          {note(setup?.notes.context)}
           <div className="grid gap-4">
-            <Field label="Context" hint="audience, what it does, proof you can stand behind"><Textarea rows={4} value={form.context} onChange={(e) => set('context', e.target.value)} data-field="context" /></Field>
-            <Field label="Brand rules" hint="what replies must never do"><Textarea rows={3} value={form.brandRules} onChange={(e) => set('brandRules', e.target.value)} placeholder="Never name a customer or competitor. Never invent numbers or prices." data-field="brandRules" /></Field>
+            <Field label="Context" hint="audience, what it does, proof you can stand behind"><Textarea rows={setup ? 10 : 4} value={form.context} onChange={(e) => set('context', e.target.value)} data-field="context" /></Field>
+            {note(setup?.notes.brandRules)}
+            <Field label="Brand rules" hint="what replies must never do"><Textarea rows={setup ? 5 : 3} value={form.brandRules} onChange={(e) => set('brandRules', e.target.value)} placeholder="Never name a customer or competitor. Never invent numbers or prices." data-field="brandRules" /></Field>
             <label className="flex items-start gap-2 text-[13px]">
               <input type="checkbox" className="mt-0.5" checked={form.autoGenerate} onChange={(e) => set('autoGenerate', e.target.checked)} data-field="autoGenerate" />
               <span>Suggest replies automatically for new posts after “Find new posts”<span className="block text-[12px] text-zinc-500">Off: suggestions only when you ask. On: up to 20 new posts per run, in the background; uses AI credit.</span></span>
@@ -126,27 +191,53 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
 
         <Card>
           <h2 className="mb-1 text-[14px] font-semibold">Keywords</h2>
-          <p className="mb-3 text-[12.5px] text-zinc-500">A post must contain a word from every group (strict), or from the first group (broad; the other groups then rank it higher). With no groups, any word of the search phrases is required.</p>
+          <p className="mb-3 text-[12.5px] text-zinc-500">Which found posts are kept. Write words and short phrases separated by commas; a post matches a box when it contains any one of them. With both boxes empty, a post needs a word from the search phrases.</p>
+          {note(setup?.notes.keywords)}
           <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Keyword groups" hint="one group per line · commas = any of"><Textarea rows={4} value={groupsText} onChange={(e) => setGroupsText(e.target.value)} placeholder={'helpdesk, support desk, ticketing\nslow, backlog, response time'} data-field="groups" /></Field>
-            <Field label="Leave out posts with" hint="lines or commas"><Textarea rows={4} value={excludeText} onChange={(e) => setExcludeText(e.target.value)} placeholder={'hiring\ninternship'} data-field="exclude" /></Field>
+            {groupTexts.map((text, i) => (
+              <Field key={i} label={i === 0 ? '1. What people call it' : i === 1 ? '2. The problem or need' : `${i + 1}. More words (added earlier)`}
+                hint={i === 0 ? 'the product type or activity' : i === 1 ? 'what makes someone need it' : 'empty it to remove'}>
+                <Textarea rows={2} value={text} onChange={(e) => setGroup(i, e.target.value)}
+                  placeholder={i === 0 ? 'helpdesk, help desk, support desk, ticketing' : i === 1 ? 'backlog, slow replies, response time' : ''} data-field={`group-${i + 1}`} />
+              </Field>
+            ))}
           </div>
-          <div className="mt-4 flex items-center gap-3">
+          <div className="mt-4 flex flex-wrap items-center gap-3">
             <span className="text-[12px] font-medium text-zinc-600 dark:text-zinc-400">Matching</span>
             <Segmented value={form.matchingMode} onChange={(v) => set('matchingMode', v)} options={[{ value: 'strict', label: 'Strict' }, { value: 'high_recall', label: 'Broad' }]} />
+            <span className="text-[12px] text-zinc-500" data-matching-help>{form.matchingMode === 'strict'
+              ? `A post needs a word from ${groupTexts.length > 2 ? 'every box' : 'both boxes'}.`
+              : 'A word from box 1 is enough; posts that also match the other box rank higher.'}</span>
           </div>
+          <Field label="Leave out posts with" hint="commas or lines" className="mt-4"><Textarea rows={2} value={excludeText} onChange={(e) => setExcludeText(e.target.value)} placeholder="hiring, internship" data-field="exclude" /></Field>
         </Card>
 
         <Card>
           <div className="mb-3 flex items-center justify-between gap-3">
-            <h2 className="text-[14px] font-semibold">Where to look</h2>
-            <Segmented value={tab} onChange={setTab} options={PLATFORMS.map((p) => ({ value: p, label: <><PlatformMark platform={p} size="sm" />{PLATFORM_LABEL[p]}</> }))} />
+            <div className="min-w-0">
+              <h2 className="text-[14px] font-semibold">Where to look</h2>
+              <p className="text-[12.5px] text-zinc-500">Add at least one search phrase for each platform you want searched.</p>
+            </div>
+            <Segmented value={tab} onChange={setTab} options={PLATFORMS.map((p) => ({ value: p, label: <><PlatformMark platform={p} size="sm" />{PLATFORM_LABEL[p]}
+              <span className={cx('rounded-full px-1.5 text-[11px] tabular-nums', form.platforms[p].enabled && countOf(p) ? 'bg-indigo-100 text-indigo-700 dark:bg-indigo-500/20 dark:text-indigo-300' : 'text-zinc-400')} data-tab-count={p}>{form.platforms[p].enabled ? countOf(p) : 'off'}</span></> }))} />
           </div>
+          {note(setup?.notes.searchPhrases)}
           <label className="mb-3 flex items-center gap-2 text-[13px]">
             <input type="checkbox" checked={pf.enabled} onChange={(e) => setPlatform(tab, { enabled: e.target.checked })} data-field={`enabled-${tab}`} /> Search {PLATFORM_LABEL[tab]} for this project
           </label>
           <div className={cx('grid gap-4 md:grid-cols-[2fr_1fr]', !pf.enabled && 'pointer-events-none opacity-50')}>
-            <Field label="Search phrases" hint="one per line"><Textarea rows={4} value={queryText[tab]} onChange={(e) => setQueryText((q) => ({ ...q, [tab]: e.target.value }))} placeholder="helpdesk software recommendation" data-field={`queries-${tab}`} /></Field>
+            <div>
+              <div className="mb-1.5 flex items-baseline justify-between text-[12px] font-medium text-zinc-600 dark:text-zinc-400">
+                <span>Search phrases</span><span className="font-normal text-zinc-400" data-phrase-count>{filled} of {MAX_SEARCH_PHRASES}</span>
+              </div>
+              <div className="grid gap-2">
+                {phrases[tab].map((q, i) => (
+                  <Input key={`${tab}-${i}`} value={q} onChange={(e) => setPhrase(i, e.target.value)} maxLength={240}
+                    placeholder={i === 0 ? 'helpdesk software recommendation' : `Phrase ${i + 1}`} aria-label={`Search phrase ${i + 1}`} data-field={`queries-${tab}-${i + 1}`} />
+                ))}
+              </div>
+              {dropped > 0 && <p className="mt-2 text-[12px] text-amber-600" data-phrases-dropped>This project had {dropped + MAX_SEARCH_PHRASES} phrases here. Only these {MAX_SEARCH_PHRASES} are searched and kept when you save.</p>}
+            </div>
             <div className="grid content-start gap-3">
               {tab === 'reddit' && <>
                 <Field label="Sort"><Select value={pf.filters.sort || 'relevance'} onChange={(e) => setFilter(tab, 'sort', e.target.value)}>{['relevance', 'new', 'hot', 'top', 'comments'].map((o) => <option key={o}>{o}</option>)}</Select></Field>
@@ -155,19 +246,67 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
               {tab === 'linkedin' && <Field label="Date posted"><Select value={pf.filters.datePosted || ''} onChange={(e) => setFilter(tab, 'datePosted', e.target.value)}>
                 <option value="">any time</option><option value="past-24h">past 24 hours</option><option value="past-week">past week</option><option value="past-month">past month</option></Select></Field>}
               {tab === 'x' && <Field label="Order"><Select value={pf.filters.order || 'latest'} onChange={(e) => setFilter(tab, 'order', e.target.value)}><option value="latest">latest</option><option value="top">top</option></Select></Field>}
-              {tab !== 'linkedin' && <Field label="Posts per phrase"><Input type="number" min={1} max={50} value={pf.filters.limit ?? 25} onChange={(e) => setFilter(tab, 'limit', Number(e.target.value) || 25)} /></Field>}
+              {tab !== 'linkedin' && <Field label="Posts per phrase" hint={`up to ${MAX_POSTS_PER_PHRASE}`}><Input type="number" min={1} max={MAX_POSTS_PER_PHRASE} value={Math.min(MAX_POSTS_PER_PHRASE, pf.filters.limit ?? MAX_POSTS_PER_PHRASE)} onChange={(e) => setFilter(tab, 'limit', Math.min(MAX_POSTS_PER_PHRASE, Math.max(1, Number(e.target.value) || MAX_POSTS_PER_PHRASE)))} data-field={`limit-${tab}`} /></Field>}
             </div>
           </div>
         </Card>
+        </>}
 
-        {error && <Notice tone="bad">{error}</Notice>}
+        {error && <Notice tone="bad"><span data-project-error>{error}</span></Notice>}
         <div className="flex items-center gap-2">
           {project && <Button variant="danger" icon={<Trash2 className="size-4" />} onClick={remove} data-delete-project>Delete project</Button>}
           <span className="flex-1" />
           <Button variant="ghost" onClick={onDone}>Cancel</Button>
-          <Button busy={busy} onClick={save} data-save-project>{project ? 'Save changes' : 'Create project'}</Button>
+          {showForm && <Button busy={busy} onClick={save} data-save-project>{project ? 'Save changes' : 'Create project'}</Button>}
         </div>
       </div>
+    </div>
+  )
+}
+
+const hostOf = (url: string): string => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return url } }
+
+function AiNote({ children }: { children: ReactNode }) {
+  return <p className="mb-3 flex gap-1.5 rounded-md bg-indigo-50 px-2.5 py-1.5 text-[12px] text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-300" data-ai-note><Sparkles className="mt-0.5 size-3.5 shrink-0" /><span>{children}</span></p>
+}
+
+// The website step of AI setup: the address, progress while the site is read
+// and analysed (stopped when the person leaves), and what went wrong.
+function WebsiteSetup({ onResult }: { onResult(r: ProjectSetupResult): void }) {
+  const { ai } = useStore()
+  const [url, setUrl] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [progress, setProgress] = useState<ProjectSetupProgress | null>(null)
+  const [error, setError] = useState('')
+  const running = useRef(false)
+  useEffect(() => window.jsd.on('projectSetup', setProgress), [])
+  useEffect(() => () => { if (running.current) void window.jsd.ai.cancelSetupProject() }, [])
+  const noAi = ai !== null && !ai.configured
+  const run = async () => {
+    if (!url.trim() || busy || noAi) return
+    setBusy(true); setError(''); running.current = true
+    const r = await window.jsd.ai.setupProject(url.trim())
+    running.current = false; setBusy(false)
+    if (!r.ok) { if (r.code !== 'CANCELLED') setError(r.error); return }
+    onResult(r.value)
+  }
+  const status = !progress ? 'Opening the website…'
+    : progress.stage === 'reading' ? `Reading the website… ${progress.pages} ${progress.pages === 1 ? 'page' : 'pages'} so far`
+      : `Writing the project setup from ${progress.pages} ${progress.pages === 1 ? 'page' : 'pages'}…`
+  return (
+    <div className="mt-4 grid gap-3" data-website-setup>
+      <p className="text-[12.5px] text-zinc-500">AI reads the home page and up to 7 pages it links to (features, pricing, about and similar), then fills in the description, context, brand rules, keywords and search phrases. Nothing is saved until you review it and create the project. Uses AI credit for one request.</p>
+      {noAi && <Notice tone="warn">AI is not set up yet. An administrator can add the API key in Settings → AI. Manual setup works without it.</Notice>}
+      <div className="flex flex-wrap items-end gap-2">
+        <Field label="Product website" className="min-w-[260px] flex-1">
+          <Input type="url" value={url} onChange={(e) => { setUrl(e.target.value); setError('') }} onKeyDown={(e) => { if (e.key === 'Enter') void run() }}
+            placeholder="https://example.com" disabled={busy} autoFocus data-setup-url />
+        </Field>
+        <Button icon={<Globe className="size-4" />} busy={busy} disabled={!url.trim() || noAi} onClick={run} data-setup-run>Analyse website</Button>
+        {busy && <Button variant="ghost" onClick={() => void window.jsd.ai.cancelSetupProject()} data-setup-cancel>Stop</Button>}
+      </div>
+      {busy && <p className="text-[12.5px] text-zinc-500" data-setup-progress>{status} This usually takes under a minute.</p>}
+      {error && <Notice tone="bad"><span data-setup-error>{error}</span></Notice>}
     </div>
   )
 }

@@ -77,6 +77,7 @@ module.exports = function commandsFor({ platform, electron }) {
     // matching mode. Without it, any word of the search phrases (and the
     // "must contain" lines) is required, as before.
     async discover({ platform: p, queries = [], mustContain = [], filters = {}, limit = 10, keywords = null }) {
+      limit = Math.min(20, Math.max(1, Math.round(Number(limit)) || 10)); // at most 20 posts per phrase (MAX_POSTS_PER_PHRASE)
       own(p);
       const list = queries.map((q) => String(q).trim()).filter(Boolean);
       if (!list.length) fail('Enter at least one search phrase.', 'BAD_INPUT');
@@ -90,6 +91,7 @@ module.exports = function commandsFor({ platform, electron }) {
         matchingMode: keywords.matchingMode === 'high_recall' ? 'high_recall' : 'strict',
       } : base;
       const started = Date.now();
+      const eligibility = social.trackEligibility(product);
       let posts = [];
       if (platform === 'linkedin') {
         electron.setShowWindows(SHOW_LINKEDIN_DISCOVERY);
@@ -105,7 +107,10 @@ module.exports = function commandsFor({ platform, electron }) {
         }
       }
       const unique = new Map(posts.map((post) => [post.url, normalize(post)]));
-      return { posts: [...unique.values()], ms: Date.now() - started };
+      const tally = eligibility();
+      const why = Object.entries(tally.reasons).map(([reason, n]) => `${n} ${reason}`).join('; ') || 'none';
+      console.log(`[${platform} discovery] ${tally.found} found, ${tally.kept} kept, ${tally.found - tally.kept} left out (${why})`);
+      return { posts: [...unique.values()], ms: Date.now() - started, eligibility: tally };
     },
 
     async comment({ platform: p, url, text }) {
