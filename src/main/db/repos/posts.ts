@@ -156,7 +156,7 @@ export function setPostStatus(db: DB, id: string, status: PostStatus, now = Date
 // ---- comments ----
 export function insertComment(db: DB, c: {
   userId: string | null; projectId: string | null; postId: string | null; platform: Platform; postUrl: string; text: string
-  status: 'posted' | 'failed'; jobId: string; error?: { message: string; code?: string; submissionPhase?: string }; at: number
+  status: 'posted' | 'failed'; jobId: string | null; error?: { message: string; code?: string; submissionPhase?: string }; at: number
   suggestionId?: string | null; edited?: boolean | null   // from an AI suggestion, and whether the person changed it
   externalId?: string | null; commentUrl?: string | null  // the comment's own ID and link, when captured while posting
 }): boolean {

@@ -35,6 +35,8 @@ try {
   const win = await app.firstWindow()
   await win.waitForLoadState('domcontentloaded')
   await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1, checkboxChecked: false }) })
+  // Links opened in the browser are kept here, not opened.
+  await app.evaluate(({ shell }) => { globalThis.opened = []; shell.openExternal = async (url) => { globalThis.opened.push(url) } })
 
   await win.waitForSelector('[data-setup-form]', { timeout: 15000 })
   await win.uncheck('[data-setup-form] [data-remember]')
@@ -100,15 +102,25 @@ try {
   const forward = await until(async () => (await card.locator('[data-reply]').inputValue()) === second, 5000)
   record('A5', 'Versions: back to 1 of 2 shows the first draft, forward shows the second', !!back && /version 1 of 2/.test(v1) && !!forward, v1)
 
-  // ---- Edit, then Reply: refused (not connected), recorded with the suggestion and "edited" ----
+  // ---- Edit, then Copy & open: copied, the post opened; nothing posted until marked replied ----
   await card.locator('[data-reply]').fill(`${second} We did this in a week.`)
   const editedBadge = await card.locator('[data-reply-panel]').textContent()
-  await card.locator('[data-post-reply]').click()
-  const replyResult = await card.locator('[data-reply-result]').textContent({ timeout: 120000 }).catch(() => '')
-  const comment = await until(async () => withDb((d) => d.prepare('SELECT status, suggestion_id, edited, text FROM comments WHERE post_id = ?').get(postIds[0])), 10000)
+  await card.locator('[data-copy-open]').click()
+  await card.locator('[data-copied]').waitFor({ timeout: 10000 })
+  const clip = await app.evaluate(({ clipboard }) => clipboard.readText())
+  const opened = await app.evaluate(() => globalThis.opened)
+  const postUrl = withDb((d) => d.prepare('SELECT url FROM discovered_posts WHERE id = ?').get(postIds[0])?.url)
+  const beforeMark = withDb((d) => d.prepare('SELECT COUNT(*) AS n FROM comments WHERE post_id = ?').get(postIds[0]).n)
+  const commentJobs = withDb((d) => d.prepare("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'comment'").get().n)
+  record('A6', 'Copy & open: the edited reply is copied and the post opened; no comment job, nothing recorded yet',
+    /Edited/.test(editedBadge) && /in a week\.$/.test(clip) && opened.at(-1) === postUrl && beforeMark === 0 && commentJobs === 0, { clip: clip.slice(-20), opened, beforeMark, commentJobs })
+  await card.locator('[data-mark-replied]').click()
+  const comment = await until(async () => withDb((d) => d.prepare('SELECT status, suggestion_id, edited, text, job_id FROM comments WHERE post_id = ?').get(postIds[0])), 10000)
   const secondId = withDb((d) => d.prepare("SELECT id FROM ai_suggestions WHERE post_id = ? AND kind = 'regenerate'").get(postIds[0])?.id)
-  record('A6', 'Edited AI draft posted: refused while not connected; the comment keeps its suggestion and "edited"',
-    /Edited/.test(editedBadge) && !!replyResult && comment?.status === 'failed' && comment.suggestion_id === secondId && comment.edited === 1 && /in a week\.$/.test(comment.text), { replyResult, comment: comment && { ...comment, text: comment.text.slice(-20) } })
+  const postStatus = withDb((d) => d.prepare('SELECT status FROM discovered_posts WHERE id = ?').get(postIds[0])?.status)
+  record('A6b', 'Mark as replied: recorded as posted with its suggestion and "edited"; the post is commented',
+    comment?.status === 'posted' && comment.job_id === null && comment.suggestion_id === secondId && comment.edited === 1 && /in a week\.$/.test(comment.text) && postStatus === 'commented',
+    { comment: comment && { ...comment, text: comment.text.slice(-20) }, postStatus })
 
   // ---- Suggest a reply with a promotion level ----
   const card2 = win.locator('[data-inbox-list] > *', { has: win.locator(`[data-post="${postIds[1]}"]`) })
@@ -131,11 +143,11 @@ try {
   await win.selectOption('[data-inbox-sort]', 'posted') // reload with the posted reply
   await win.selectOption('[data-inbox-sort]', 'fetched')
   const closed = await card2.locator('[data-replied]').waitFor({ timeout: 10000 }).then(() => true).catch(() => false)
-  const noReplyButton = (await card2.locator('[data-post-reply]').count()) === 0
+  const noReplyButton = (await card2.locator('[data-copy-open]').count()) === 0
   await card2.locator('[data-write-another]').click()
   const emptyBox = await card2.locator('[data-reply]').inputValue().catch(() => 'missing')
   await card2.locator('[data-reply]').fill(postedText)
-  await card2.locator('[data-post-reply]').click()
+  await card2.locator('[data-copy-open]').click()
   const dup = await card2.locator('[data-reply-result]').textContent({ timeout: 10000 }).catch(() => '')
   record('A8b', 'Posted reply: composer closed, "Write another reply" opens an empty box, the same text is refused',
     closed && noReplyButton && emptyBox === '' && /already posted/.test(dup), { closed, noReplyButton, emptyBox, dup })

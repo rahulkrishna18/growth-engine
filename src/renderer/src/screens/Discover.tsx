@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ExternalLink, Lightbulb, MessageSquare, Search, Send, Sparkles } from 'lucide-react'
+import { ClipboardCopy, ExternalLink, Lightbulb, MessageSquare, Search, Sparkles } from 'lucide-react'
 import { MAX_POSTS_PER_PHRASE, PLATFORMS, PLATFORM_LABEL, type DiscoveredPost, type FoundPost, type Platform } from '@shared/types'
 import { normalizeFoundPost, type RawFoundPost } from '@shared/normalize'
 import { Engagement, ExpandableText } from '../components/PostCard'
@@ -90,7 +90,6 @@ function PostCard({ post: found }: { post: FoundPost }) {
   }, [found])
   const { currentProject, ai, auth } = useStore()
   const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
   const limit = COMMENT_LIMIT[post.platform]
   // AI drafts need the post kept in a project: the current one (its facts and
@@ -113,15 +112,14 @@ function PostCard({ post: found }: { post: FoundPost }) {
     if (r.ok) setKept({ ...kept, post: r.value })
   }
 
-  const reply = async () => {
+  // Not posted by the app: copied, and the post opened on its site to paste it.
+  // To track the reply, keep the post in a project (Suggest a reply / Why this post?).
+  const copyOpen = async () => {
     const comment = text.trim()
     if (!comment) return
-    if (!await window.jsd.system.confirm(`Post this comment publicly on ${PLATFORM_LABEL[post.platform]} from your account?`, comment)) return
-    setBusy(true); setStatus(null)
-    const r = await window.jsd.jobs.run<{ verified?: boolean }>({ kind: 'comment', platform: post.platform, label: `Comment on ${PLATFORM_LABEL[post.platform]}: ${(post.title || post.body).slice(0, 50)}`, args: { url: post.url, text: comment } })
-    setBusy(false)
-    if (r.ok) { setStatus({ tone: 'ok', text: r.value.verified ? 'Posted and verified.' : 'Posted.' }); setText('') }
-    else setStatus({ tone: 'bad', text: outcomeError(r) })
+    await window.jsd.system.copy(comment)
+    await window.jsd.system.openExternal(post.url)
+    setStatus({ tone: 'ok', text: `Copied. Paste it on ${PLATFORM_LABEL[post.platform]} and post it there.` })
   }
 
   return (
@@ -152,7 +150,7 @@ function PostCard({ post: found }: { post: FoundPost }) {
       </div>
       <div className="mt-3 flex items-start gap-2">
         <Textarea rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="Write a reply…" />
-        <Button onClick={reply} busy={busy} disabled={!text.trim() || (limit !== undefined && text.length > limit)} icon={<Send className="size-4" />}>Reply</Button>
+        <Button onClick={copyOpen} disabled={!text.trim() || (limit !== undefined && text.length > limit)} title={`Copy the reply and open the post on ${PLATFORM_LABEL[post.platform]} to paste it`} icon={<ClipboardCopy className="size-4" />} data-quick-copy-open>Copy &amp; open</Button>
       </div>
       <div className="mt-2 flex items-center gap-3 text-[12px]">
         {limit !== undefined && <span className={cx('text-zinc-400', text.length > limit && 'text-red-500')}>{text.length}/{limit}</span>}

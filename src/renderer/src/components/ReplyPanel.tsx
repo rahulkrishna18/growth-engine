@@ -1,13 +1,13 @@
 // The reply area of a post card: an AI suggestion (with "Why this post?",
 // "Why this comment?", versions and new versions) or a reply written by
-// hand. Whatever is posted is the text in the box, after a confirmation.
+// hand. Nothing is posted by the app: "Copy & open" copies the text in the box
+// and opens the post on its site, where the person pastes and posts it, then
+// marks it replied here (so it is tracked in reports and analytics).
 import { useEffect, useState } from 'react'
-import { Ban, ChevronDown, ChevronLeft, ChevronRight, Lightbulb, MessageSquarePlus, RefreshCw, RotateCcw, Send, Sparkles, TriangleAlert } from 'lucide-react'
+import { Ban, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Lightbulb, MessageSquarePlus, RefreshCw, RotateCcw, Sparkles, TriangleAlert } from 'lucide-react'
 import {
   ANGLES, ANGLE_LABEL, PLATFORM_LABEL, type Angle, type DiscoveredPost, type Platform, type PromotionRequest, type ReplySuggestion,
 } from '@shared/types'
-import { outcomeError } from '../lib/format'
-import { blockedText, leftText, limitOf } from '../lib/limits'
 import { useStore } from '../lib/store'
 import { Badge, Button, Select, Textarea, cx } from './ui'
 
@@ -43,10 +43,7 @@ function WhyPost({ s, open, onToggle }: { s: ReplySuggestion; open: boolean; onT
 }
 
 export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(status: DiscoveredPost['status']): void }) {
-  const { ai, auth, writeLimits } = useStore()
-  // Posting limit for this platform (5 comments a day, 5 minutes apart).
-  const commentLimit = limitOf(writeLimits, post.platform, 'comment')
-  const blocked = blockedText(commentLimit, post.platform, 'comment')
+  const { ai, auth } = useStore()
   const aiReady = !!ai?.configured
   // Once a reply is posted the composer closes, so the same draft is not
   // posted twice; "Write another reply" opens an empty one. Drafts made
@@ -57,7 +54,8 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
   const [shown, setShown] = useState<ReplySuggestion | null>(freshAi)   // the version in the box
   const [versions, setVersions] = useState<ReplySuggestion[] | null>(null)
   const [text, setText] = useState(freshAi?.comment || '')
-  const [busy, setBusy] = useState<'' | 'suggest' | 'regenerate' | 'post'>('')
+  const [busy, setBusy] = useState<'' | 'suggest' | 'regenerate' | 'mark'>('')
+  const [copied, setCopied] = useState('')   // the text copied and opened, until marked replied or not
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
   const [whyPostOpen, setWhyPostOpen] = useState(false)
@@ -71,7 +69,7 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
   }, [post.ai]) // eslint-disable-line react-hooks/exhaustive-deps
   // A reply was posted (here, or found on the next reload): close the composer.
   useEffect(() => { if (lastPostedAt) setComposing(false) }, [lastPostedAt])
-  const writeAnother = (): void => { setComposing(true); setShown(null); setText(''); setVersions(null); setResult(null); setError('') }
+  const writeAnother = (): void => { setComposing(true); setShown(null); setText(''); setVersions(null); setResult(null); setError(''); setCopied('') }
 
   const show = (s: ReplySuggestion): void => { setShown(s); setText(s.comment); setPromotion(s.requestedPromotion) }
   const suggest = async (openWhy: boolean) => {
@@ -93,18 +91,23 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
     const next = list[i + delta]
     if (next) show(next)
   }
-  const reply = async () => {
+  const copyOpen = async () => {
     const comment = text.trim()
     const same = (a: string): string => a.replace(/\s+/g, ' ').trim()
-    if (comment && post.myComments.some((c) => c.status === 'posted' && same(c.text) === same(comment))) {
+    if (!comment) return
+    if (post.myComments.some((c) => c.status === 'posted' && same(c.text) === same(comment))) {
       setResult({ tone: 'bad', text: 'You already posted this reply on this post.' }); return
     }
-    if (!comment || !await window.jsd.system.confirm(`Post this reply publicly on ${PLATFORM_LABEL[post.platform]} from your account?`, comment)) return
-    setBusy('post'); setResult(null)
-    const r = await window.jsd.posts.comment(post.id, comment, shown?.id)
+    await window.jsd.system.copy(comment)
+    await window.jsd.system.openExternal(post.url)
+    setCopied(comment); setResult(null)
+  }
+  const markReplied = async () => {
+    setBusy('mark'); setResult(null)
+    const r = await window.jsd.posts.markReplied(post.id, copied, shown?.id)
     setBusy('')
-    if (r.ok) { setResult({ tone: 'ok', text: r.value.verified ? 'Posted and verified.' : 'Posted.' }); setText(''); setComposing(false) }
-    else setResult({ tone: 'bad', text: outcomeError(r) })
+    if (r.ok) { setResult({ tone: 'ok', text: 'Marked as replied.' }); setText(''); setCopied(''); setComposing(false) }
+    else setResult({ tone: 'bad', text: r.error })
   }
 
   const limit = COMMENT_LIMIT[post.platform]
@@ -166,7 +169,7 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
       <div className="flex min-w-0 items-start gap-2">
         <Textarea rows={shown ? 4 : 2} value={text} onChange={(e) => setText(e.target.value)} placeholder={shown ? '' : 'Write a reply, or let AI suggest one…'} data-reply />
         <div className="flex flex-col gap-2">
-          <Button onClick={reply} busy={busy === 'post'} disabled={!text.trim() || text.length > limit || !!busy || !!blocked} title={blocked || undefined} icon={<Send className="size-4" />} data-post-reply>Reply</Button>
+          <Button onClick={copyOpen} disabled={!text.trim() || text.length > limit || !!busy} title={`Copy the reply and open the post on ${PLATFORM_LABEL[post.platform]} to paste it`} icon={<ClipboardCopy className="size-4" />} data-copy-open>Copy &amp; open</Button>
           {post.status === 'dismissed'
             ? <Button variant="ghost" icon={<RotateCcw className="size-4" />} onClick={() => onStatus('new')} data-restore>Restore</Button>
             : <Button variant="ghost" icon={<Ban className="size-4" />} onClick={() => onStatus('dismissed')} data-dismiss>Dismiss</Button>}
@@ -174,10 +177,16 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
       </div>
       <div className="mt-1.5 flex flex-wrap items-center gap-3 text-[12px]">
         <span className={cx('text-zinc-400', text.length > limit && 'text-red-500')} data-char-count>{text.length}/{limit}</span>
-        {blocked ? <span className="text-amber-600 dark:text-amber-400" data-comment-limit>{blocked}</span> : commentLimit && <span className="text-zinc-400" data-comment-limit>{leftText(commentLimit, 'comment')}</span>}
         {result && <span className={result.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'} data-reply-result>{result.text}</span>}
         {error && <span className="text-red-600 dark:text-red-400" data-ai-error>{error}</span>}
       </div>
+      {copied && (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-[12.5px] text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950 dark:text-indigo-200" data-copied>
+          <span className="min-w-0 flex-1">Copied. Paste it on {PLATFORM_LABEL[post.platform]} and post it there. Posted it?</span>
+          <Button icon={<Check className="size-4" />} busy={busy === 'mark'} disabled={!!busy} onClick={markReplied} data-mark-replied>Mark as replied</Button>
+          <Button variant="ghost" disabled={!!busy} onClick={() => setCopied('')} data-not-posted>Not posted</Button>
+        </div>
+      )}
 
       {shown && (
         <div className="mt-3 grid gap-2">

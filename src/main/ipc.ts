@@ -10,7 +10,7 @@ import {
 } from '@shared/types'
 import { db } from './db'
 import { logActivity, recentActivity } from './db/repos/activity'
-import { getPost, getPostRow, queryPosts, setPostStatus } from './db/repos/posts'
+import { getPost, getPostRow, insertComment, queryPosts, setPostStatus } from './db/repos/posts'
 import { listUsers as listUserRows } from './db/repos/users'
 import { accounts } from './services/accounts'
 import { getTheme, setTheme } from './services/appearance'
@@ -40,8 +40,9 @@ import { AI_MODELS, type AiStatus, type PostDraftRequest, type PromotionRequest,
 const PDF_ACTIONS = 1000
 
 // Jobs the UI may start. verifyRedditPost / findRedditPost / redditCounts run
-// only inside their flows; status through accounts.refresh().
-const UI_JOBS: JobKind[] = ['discover', 'comment', 'publish', 'editPost', 'deletePost', 'healthCheck', 'diagnostics']
+// only inside their flows; status through accounts.refresh(). No 'comment':
+// replies are copied and posted by the person on the site (posts.markReplied).
+const UI_JOBS: JobKind[] = ['discover', 'publish', 'editPost', 'deletePost', 'healthCheck', 'diagnostics']
 const isPlatform = (p: unknown): p is Platform => PLATFORMS.includes(p as Platform)
 const POST_STATUSES: PostStatus[] = ['new', 'commented', 'dismissed']
 
@@ -127,17 +128,23 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     postEvents.emit('changed', row.project_id)
     return { ok: true, value: getPost(db(), row.id) }
   })
-  handle(IPC.postsComment, (u, id: string, text: string, suggestionId?: string) => {
+  // The person copied the reply, posted it themselves on the site, and says so:
+  // recorded like a posted comment (reports, analytics finds it by its text).
+  handle(IPC.postsMarkReplied, (u, id: string, text: string, suggestionId?: string) => {
     const row = getPostRow(db(), String(id))
-    if (!row || !projectFor(u, row.project_id)) return { ok: false, jobId: '', error: 'That post does not exist or is not yours.', code: 'BAD_INPUT' }
+    if (!row || !projectFor(u, row.project_id)) return { ok: false, error: 'That post does not exist or is not yours.' }
     const comment = String(text || '').trim()
-    if (!comment) return { ok: false, jobId: '', error: 'Write a comment first.', code: 'BAD_INPUT' }
-    const allowed = checkWriteLimit(db(), row.platform as Platform, 'comment')
-    if (!allowed.ok) return { ...allowed, jobId: '' }
-    return jobQueue().enqueue({
-      kind: 'comment', platform: row.platform as Platform, userId: u.id, projectId: row.project_id,
-      label: `Comment on ${row.author || row.platform}: ${(row.title || row.body).slice(0, 50)}`, args: { url: row.url, text: comment, postId: row.id, ...(suggestionId ? { suggestionId: String(suggestionId) } : {}) },
+    if (!comment) return { ok: false, error: 'Write a reply first.' }
+    const suggestion = suggestionId ? getSuggestion(db(), String(suggestionId)) : undefined
+    const platform = row.platform as Platform
+    insertComment(db(), {
+      userId: u.id, projectId: row.project_id, postId: row.id, platform, postUrl: row.url, text: comment, status: 'posted', jobId: null, at: Date.now(),
+      suggestionId: suggestion ? suggestion.id : null, edited: suggestion ? comment !== (suggestion.comment || '').trim() : null,
     })
+    setPostStatus(db(), row.id, 'commented')
+    logActivity(db(), { userId: u.id, userName: u.name, projectId: row.project_id, platform, action: 'comment_marked_posted', entityType: 'post', entityId: row.id })
+    postEvents.emit('changed', row.project_id)
+    return { ok: true, value: getPost(db(), row.id) }
   })
   handle(IPC.postsSaveFound, (u, projectId: string, post: FoundPost) => saveFoundPost(u, String(projectId), (post || {}) as never))
   handle(IPC.discoveryRun, (u, projectId: string, platforms?: Platform[]) => discoverProject(u, String(projectId), Array.isArray(platforms) ? platforms.filter(isPlatform) : undefined))

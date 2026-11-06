@@ -29,7 +29,7 @@ export const IPC = {
   projectsSetCurrent: 'projects:setCurrent',
   postsQuery: 'posts:query',
   postsSetStatus: 'posts:setStatus',
-  postsComment: 'posts:comment',
+  postsMarkReplied: 'posts:markReplied',
   postsSaveFound: 'posts:saveFound',
   discoveryRun: 'discovery:run',
   aiStatus: 'ai:status',
@@ -135,8 +135,10 @@ export interface JsdApi {
   posts: {
     query(q: PostQuery): Promise<Result<PostPage>>
     setStatus(id: string, status: PostStatus): Promise<Result<DiscoveredPost>>
-    // suggestionId: when the text started as an AI suggestion (recorded with whether it was edited)
-    comment(id: string, text: string, suggestionId?: string): Promise<JobOutcome<{ verified?: boolean }>>
+    // The person posted this reply themselves (copied, pasted on the site): records
+    // it and marks the post commented. suggestionId: when the text started as an
+    // AI suggestion (recorded with whether it was edited)
+    markReplied(id: string, text: string, suggestionId?: string): Promise<Result<DiscoveredPost>>
     discover(projectId: string, platforms?: Platform[]): Promise<Result<DiscoveryResult[]>>
     // A Quick search result kept in a project's inbox (for AI drafts and a tracked reply).
     saveFound(projectId: string, post: FoundPost): Promise<Result<DiscoveredPost>>

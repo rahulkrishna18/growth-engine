@@ -38,7 +38,7 @@ const api: JsdApi = {
   posts: {
     query: (q) => call(IPC.postsQuery, q),
     setStatus: (id, status) => call(IPC.postsSetStatus, id, status),
-    comment: (id, text, suggestionId) => call(IPC.postsComment, id, text, suggestionId),
+    markReplied: (id, text, suggestionId) => call(IPC.postsMarkReplied, id, text, suggestionId),
     saveFound: (projectId, post) => call(IPC.postsSaveFound, projectId, post),
     discover: (projectId, platforms) => call(IPC.discoveryRun, projectId, platforms),
   },

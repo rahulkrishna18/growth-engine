@@ -180,11 +180,14 @@ try {
   const dismissedCount = withDb((d) => d.prepare("SELECT COUNT(*) AS n FROM discovered_posts WHERE status = 'dismissed'").get().n)
   record('P11', 'Dismiss moves a post out of New', !!afterDismiss && dismissedCount === 1, afterDismiss)
 
-  // A reply from the inbox while LinkedIn is not connected: refused, and recorded against the post.
+  // A reply posted by hand and marked replied: recorded against the post; the app never comments itself.
   const firstId = await win.locator('[data-post]').first().getAttribute('data-post')
-  const reply = await win.evaluate((id) => window.jsd.posts.comment(id, 'We split triage from answering; it halved our backlog.'), firstId)
-  const recorded = await until(async () => withDb((d) => d.prepare('SELECT status, post_id, project_id FROM comments WHERE post_id = ?').get(firstId)), 10000)
-  record('P12', 'Reply from the inbox: refused while not connected, recorded with its post and project', !reply.ok && recorded?.status === 'failed' && recorded.project_id === project.id, { error: reply.error, recorded })
+  const reply = await win.evaluate((id) => window.jsd.posts.markReplied(id, 'We split triage from answering; it halved our backlog.'), firstId)
+  const recorded = await until(async () => withDb((d) => d.prepare('SELECT status, post_id, project_id, job_id FROM comments WHERE post_id = ?').get(firstId)), 10000)
+  const autoComment = await win.evaluate(() => window.jsd.jobs.run({ kind: 'comment', platform: 'reddit', args: { url: 'https://www.reddit.com/r/x/comments/1', text: 'hi' } }))
+  record('P12', 'Reply marked replied: recorded with its post and project, post commented; a comment job is refused',
+    reply.ok && reply.value.status === 'commented' && recorded?.status === 'posted' && recorded.job_id === null && recorded.project_id === project.id && !autoComment.ok,
+    { error: reply.error, recorded, autoComment: autoComment.error })
 
   // Discovery for the project: runs per enabled platform; here every platform says why it could not.
   await win.click('[data-discover]')
