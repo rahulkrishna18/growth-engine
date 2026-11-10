@@ -70,10 +70,14 @@ try {
   // ---- the two modes ----
   await win.click('[data-nav="projects"]')
   await win.click('[data-new-project]')
-  const manualFirst = await win.locator('[data-field="name"]').isVisible()
-  await win.click('[data-setup-mode] [data-option="website"]')
+  const websiteFirst = await win.locator('[data-setup-url]').isVisible()
   const formHidden = (await win.locator('[data-field="name"]').count()) === 0 && (await win.locator('[data-save-project]').count()) === 0
-  record('S1', 'New project: Manual setup first; AI setup from website shows the address step and hides the form', manualFirst && formHidden && await win.locator('[data-setup-url]').isVisible(), { manualFirst, formHidden })
+  const order = await win.$$eval('[data-setup-mode] [data-option]', (els) => els.map((e) => e.getAttribute('data-option')))
+  await win.click('[data-setup-mode] [data-option="manual"]')
+  const manualForm = await win.locator('[data-field="name"]').isVisible()
+  await win.click('[data-setup-mode] [data-option="website"]')
+  record('S1', 'New project: AI from website first and chosen, the form hidden until set up; Manual setup shows the form',
+    websiteFirst && formHidden && manualForm && order.join() === 'website,documents,manual', { websiteFirst, formHidden, manualForm, order })
 
   // ---- refused addresses ----
   const refused = {}
@@ -124,8 +128,57 @@ try {
   const usage = await win.evaluate(() => window.jsd.ai.status())
   record('S11', 'One AI request is counted for the setup', usage.usage?.day?.calls === 1 && usage.usage.day.failures === 0, usage.usage?.day)
 
+  // ---- product documents (the file dialog answers with files made here) ----
+  const docsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'jsd-setup-docs-'))
+  const docFile = (name, text) => { const p = path.join(docsDir, name); fs.writeFileSync(p, text); return p }
+  const brochure = docFile('Brochure.txt', 'Acme Docs Edition\nA shared inbox for small support teams, with suggested answers.')
+  const sheet = docFile('Sheet.md', '# Pricing\nBilled monthly per agent.')
+  const deck = docFile('Deck.pptx', 'slides')
+  const pickNext = (files) => app.evaluate(({ dialog }, f) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: f }) }, files)
+  await win.click('[data-new-project]')
+  await win.click('[data-setup-mode] [data-option="documents"]')
+  const docsOnly = (await win.locator('[data-setup-url]').count()) === 0
+  await pickNext([brochure, deck])
+  await win.click('[data-setup-add-docs]')
+  await win.waitForSelector('[data-setup-doc="Deck.pptx"] [data-setup-doc-error]', { timeout: 10000 })
+  const deckError = await win.textContent('[data-setup-doc="Deck.pptx"] [data-setup-doc-error]')
+  const blockedRun = await win.locator('[data-setup-run]').isDisabled()
+  await win.click('[data-setup-doc="Deck.pptx"] [data-setup-doc-remove]')
+  await pickNext([sheet])
+  await win.click('[data-setup-add-docs]')
+  await win.waitForSelector('[data-setup-doc="Sheet.md"]', { timeout: 10000 })
+  const runLabel = await win.textContent('[data-setup-run]')
+  record('S17', 'AI from documents: no website box; documents added from the file dialog; an unsupported file is named and must be removed first',
+    docsOnly && /Only PDF, DOCX, TXT and MD/.test(deckError) && blockedRun && /Analyse documents/.test(runLabel) && await win.locator('[data-setup-run]').isEnabled(), { docsOnly, deckError, blockedRun, runLabel })
+  served.length = 0
+  await win.click('[data-setup-run]')
+  await win.waitForSelector('[data-setup-summary]', { timeout: 60000 })
+  const docSummary = await win.textContent('[data-setup-summary]')
+  const docName = await win.inputValue('[data-field="name"]')
+  const docNote = await win.locator('[data-ai-note]').first().textContent()
+  record('S18', 'Setup from documents only: no website read, the name and notes come from the documents, the summary names them',
+    served.length === 0 && docName === 'Acme Docs Edition' && /2 documents: Brochure\.txt \/ Sheet\.md/.test(docNote) && /2 documents \(Brochure\.txt, Sheet\.md\)/.test(docSummary) && /documents did not make clear/.test(docSummary),
+    { served, docName, docNote, docSummary })
+  // One source or the other: "Read again" returns to the documents, kept; the website step has no documents.
+  await win.click('[data-setup-again]')
+  const keptDocs = await win.locator('[data-setup-doc]').count()
+  await win.click('[data-setup-mode] [data-option="website"]')
+  const siteOnly = (await win.locator('[data-setup-add-docs]').count()) === 0 && await win.locator('[data-setup-url]').isVisible()
+  const both = await win.evaluate(async (url) => {
+    const [doc] = await window.jsd.ai.pickDocuments()
+    return window.jsd.ai.setupProject(url, [doc.id])
+  }, `${base}/`)
+  const stillNone = (await win.evaluate(() => window.jsd.projects.list())).length === 1
+  record('S19', 'Website or documents, never both: separate steps, and the main process refuses both together (nothing read, nothing saved)',
+    keptDocs === 2 && siteOnly && !both.ok && /not both/.test(both.error) && served.length === 0 && stillNone, { keptDocs, siteOnly, both: both.error, served })
+  // A document path the dialog did not give can't be read through the API.
+  const sneaky = await win.evaluate(() => window.jsd.ai.setupProject('', ['/etc/hosts']))
+  record('S20', 'Only files chosen in the dialog can be read (an ID, never a path)', !sneaky.ok && /no longer available/.test(sneaky.error), sneaky.error)
+  await win.click('[data-project-editor] > button')
+
   // ---- manual setup unchanged ----
   await win.click('[data-new-project]')
+  await win.click('[data-setup-mode] [data-option="manual"]')
   // ---- something to search is required ----
   await win.fill('[data-field="name"]', 'By hand')
   await win.click('[data-save-project]')
@@ -156,6 +209,9 @@ try {
   const byHand = (await win.evaluate(() => window.jsd.projects.list())).find((p) => p.name === 'By hand')
   record('S13', 'Editor: two keyword boxes, five phrase boxes with a count, posts per phrase capped at 20',
     boxes.groups === 2 && boxes.phrases === 5 && oneCount === '1 of 5' && shownLimit === '20' && byHand?.platforms.reddit.filters.limit === 20, { boxes, oneCount, shownLimit, limit: byHand?.platforms.reddit.filters.limit })
+  const periods = (await win.evaluate(() => window.jsd.projects.list())).map((p) => ({ name: p.name, linkedin: p.platforms.linkedin.filters.datePosted, reddit: p.platforms.reddit.filters.time, x: p.platforms.x.filters.time }))
+  record('S21', 'New projects search the last 7 days on every platform (by hand and from AI setup)',
+    periods.length === 2 && periods.every((p) => p.linkedin === 'past-week' && p.reddit === 'week' && p.x === 'week'), periods)
   const api = await win.evaluate(async () => {
     const list = await window.jsd.projects.list()
     const p = list.find((x) => x.name === 'By hand')

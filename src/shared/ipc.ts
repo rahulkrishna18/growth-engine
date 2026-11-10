@@ -2,7 +2,7 @@
 import type {
   WriteLimitsStatus, AnalyticsCheckState, AnalyticsData, AnalyticsDayEstimate, AnalyticsItemDetail, AnalyticsQuery, AnalyticsSettings,
   AccountState, ActivityEntry, AiStatus, AuthState, DashboardData, FoundPost, Report, ReportFormat, ReportQuery, PostDraft, PostDraftRequest, PromotionRequest, RegenerateOptions, ReplySuggestion, DiscoveredPost, DiscoveryResult, Job, JobOutcome, JobRequest, LogLine, NewUserInput, Platform,
-  PostPage, PostQuery, PostStatus, Project, ProjectInput, ProjectSetupProgress, ProjectSetupResult, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
+  PickedDocument, PostPage, PostQuery, PostStatus, Project, ProjectInput, ProjectSetupProgress, ProjectSetupResult, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
 } from './types'
 
 export const IPC = {
@@ -41,6 +41,7 @@ export const IPC = {
   aiDraftPost: 'ai:draftPost',
   aiSetupProject: 'ai:setupProject',
   aiCancelSetupProject: 'ai:cancelSetupProject',
+  aiPickDocuments: 'ai:pickDocuments',
   reportsGet: 'reports:get',
   reportsExport: 'reports:export',
   dashboardGet: 'dashboard:get',
@@ -137,8 +138,9 @@ export interface JsdApi {
     setStatus(id: string, status: PostStatus): Promise<Result<DiscoveredPost>>
     // The person posted this reply themselves (copied, pasted on the site): records
     // it and marks the post commented. suggestionId: when the text started as an
-    // AI suggestion (recorded with whether it was edited)
-    markReplied(id: string, text: string, suggestionId?: string): Promise<Result<DiscoveredPost>>
+    // AI suggestion (recorded with whether it was edited). commentLink: the
+    // comment's own link, optional, so it is tracked by its ID at once
+    markReplied(id: string, text: string, suggestionId?: string, commentLink?: string): Promise<Result<DiscoveredPost>>
     discover(projectId: string, platforms?: Platform[]): Promise<Result<DiscoveryResult[]>>
     // A Quick search result kept in a project's inbox (for AI drafts and a tracked reply).
     saveFound(projectId: string, post: FoundPost): Promise<Result<DiscoveredPost>>
@@ -159,8 +161,11 @@ export interface JsdApi {
     regenerate(postId: string, options?: RegenerateOptions): Promise<Result<ReplySuggestion>>
     versions(postId: string): Promise<Result<ReplySuggestion[]>>
     draftPost(request: PostDraftRequest): Promise<Result<PostDraft>>
-    // A new project's fields from its website, to review before saving (progress: the projectSetup event).
-    setupProject(url: string): Promise<Result<ProjectSetupResult>>
+    // A new project's fields from its website and/or product documents (IDs from
+    // pickDocuments), to review before saving (progress: the projectSetup event).
+    setupProject(url: string, documentIds?: string[]): Promise<Result<ProjectSetupResult>>
+    // Product documents chosen in the file dialog (PDF, DOCX, TXT, MD); [] when cancelled.
+    pickDocuments(): Promise<PickedDocument[]>
     cancelSetupProject(): Promise<void>
   }
   reports: {

@@ -110,7 +110,7 @@ Vitest + Playwright for Electron.
 | **App accounts & roles** | Local sign-up/sign-in, administrator and members, people switched off (never deleted). | bcrypt passwords; lockout after 10 failures in 15 min; sessions stored as hashes; "keep me signed in" token encrypted in the key store. Data visibility (own vs everyone's) enforced in the main process. |
 | **Social accounts** | Connect LinkedIn, Reddit, X in a normal sign-in window; status checked at start-up and every 30 min. | One persistent session per platform; cookies handed to the automation host after sign-in; that platform's jobs pause during sign-in. |
 | **Projects** | What to look for and what AI may say: description, context (facts), brand rules, two keyword boxes, leave-out words, Strict/Broad matching, per-platform search phrases and filters. | At most **5 search phrases** per platform and **20 posts per phrase**; a project cannot be saved without something to search. New projects default to **Broad** matching. |
-| **AI project setup** | Fills a new project from the product's website for the user to review. | Website read locally (sections 5.1 and 7); **one** AI call; nothing saved until the user creates the project. |
+| **AI project setup** | Fills a new project from the product's website **or** its documents (PDF, DOCX, TXT, MD), one or the other so two products are never mixed, for the user to review. | Website or documents read locally (sections 5.1 and 7); only the documents' text goes into **one** AI call, and the files are not kept; nothing saved until the user creates the project. |
 | **Discovery & Inbox** | "Find new posts" searches each platform, filters by keywords, saves posts without duplicates; Inbox lists, filters, searches and sorts them. | Platforms in parallel; full-text search (FTS5); reports what the search returned, what was kept and why the rest was left out. |
 | **AI drafting** | Suggest a reply (with "why this post / this comment"), regenerate with a different angle, draft posts in Compose, optional automatic suggestions after discovery. | Drafts only; project facts in a cached system prompt; post text passed as data, never instructions; output cleaned to house style. |
 | **Replying & publishing** | Reply to a post; publish, edit and delete LinkedIn/X posts; Reddit posts drafted in Chrome. | Confirmation before every write; fixed posting limits; writes never retried automatically; Reddit posts made by the user in ordinary Chrome. |
@@ -127,10 +127,12 @@ Vitest + Playwright for Electron.
 
 ```mermaid
 flowchart LR
-  A["New project"] --> B{"Manual or<br/>from website?"}
+  A["New project"] --> B{"Manual, AI from website<br/>or AI from documents?"}
   B -- Manual --> F["Editor"]
-  B -- Website --> C["Site reader: home page + up to 7 product pages<br/>(hidden sandboxed window, public addresses only)"]
-  C --> D["One Claude call → name, description, context,<br/>brand rules, 2 keyword boxes, leave-out words,<br/>≤5 phrases per platform, notes, gaps"]
+  B -- "AI: website" --> C["Site reader: home page + up to 7 product pages<br/>(hidden sandboxed window, public addresses only)"]
+  B -- "AI: documents" --> E["Documents chosen in the file dialog<br/>(≤5 files, 20 MB each; text only, 20,000 characters each)"]
+  C --> D
+  E --> D["One Claude call → name, description, context,<br/>brand rules, 2 keyword boxes, leave-out words,<br/>≤5 phrases per platform, notes, gaps"]
   D --> F
   F --> G["User reviews and edits"]
   G --> H{"Something to search?"}

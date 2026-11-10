@@ -285,7 +285,7 @@ POC. Every change from the POC is listed in `automation/SOURCE.md`.
 | `worker/commands.js` | Worker | The commands a worker accepts: `status`, `discover`, `comment`, `publish`, `editPost`, `deletePost`, `verifyRedditPost`, `redditCounts`, `findRedditPost`, `healthCheck`, `diagnostics`. Turns results into the app's shape. |
 | `worker/reddit-session.js` | Worker | Reddit login checks used before Reddit jobs. |
 | `vendor/browser.js` | Worker | The Playwright scripts for each site: searching with scroll passes, reading posts (X from its own data, LinkedIn links from the page data rather than per-post menus), commenting with verification, publishing/editing/deleting posts. |
-| `vendor/engagement.js` | Worker | Analytics: reads engagement on our posts and comments per platform, and finds older comments by exact text and account. |
+| `vendor/engagement.js` | Worker | Analytics: reads engagement on our posts and comments per platform, and finds our comments without an ID among our account's comments on the post (exact text first; also when edited on the site). |
 | `vendor/relevance.js` | Worker and main | Keyword matching (strict or broad) used to keep only relevant posts. |
 
 ---

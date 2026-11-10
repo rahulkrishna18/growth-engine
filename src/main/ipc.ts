@@ -13,6 +13,8 @@ import { logActivity, recentActivity } from './db/repos/activity'
 import { getPost, getPostRow, insertComment, queryPosts, setPostStatus } from './db/repos/posts'
 import { listUsers as listUserRows } from './db/repos/users'
 import { accounts } from './services/accounts'
+import { commentFromLink } from './services/comment-link'
+import { pickDocuments } from './services/documents'
 import { getTheme, setTheme } from './services/appearance'
 import { AuthError, authState, changeOwnPassword, currentUser, onAuthChange, requireAdmin, requireUser, setupAdmin, signIn, signOut, signUp } from './services/auth'
 import { locateChrome } from './services/chrome'
@@ -129,17 +131,22 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     return { ok: true, value: getPost(db(), row.id) }
   })
   // The person copied the reply, posted it themselves on the site, and says so:
-  // recorded like a posted comment (reports, analytics finds it by its text).
-  handle(IPC.postsMarkReplied, (u, id: string, text: string, suggestionId?: string) => {
+  // recorded like a posted comment. With the comment's link it is tracked by
+  // its ID at once; otherwise analytics finds it among our comments on the
+  // post (also when its text was edited there).
+  handle(IPC.postsMarkReplied, (u, id: string, text: string, suggestionId?: string, commentLink?: string) => {
     const row = getPostRow(db(), String(id))
     if (!row || !projectFor(u, row.project_id)) return { ok: false, error: 'That post does not exist or is not yours.' }
     const comment = String(text || '').trim()
     if (!comment) return { ok: false, error: 'Write a reply first.' }
-    const suggestion = suggestionId ? getSuggestion(db(), String(suggestionId)) : undefined
     const platform = row.platform as Platform
+    const link = String(commentLink || '').trim() ? commentFromLink(platform, row.url, String(commentLink)) : null
+    if (link && !link.ok) return link
+    const suggestion = suggestionId ? getSuggestion(db(), String(suggestionId)) : undefined
     insertComment(db(), {
       userId: u.id, projectId: row.project_id, postId: row.id, platform, postUrl: row.url, text: comment, status: 'posted', jobId: null, at: Date.now(),
       suggestionId: suggestion ? suggestion.id : null, edited: suggestion ? comment !== (suggestion.comment || '').trim() : null,
+      ...(link?.ok ? { externalId: link.value.id, commentUrl: link.value.url, idSource: 'pasted' as const } : {}),
     })
     setPostStatus(db(), row.id, 'commented')
     logActivity(db(), { userId: u.id, userName: u.name, projectId: row.project_id, platform, action: 'comment_marked_posted', entityType: 'post', entityId: row.id })
@@ -170,7 +177,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle(IPC.aiRegenerate, (u, postId: string, options?: RegenerateOptions) => regenerateReply(u, String(postId), options || {}))
   handle(IPC.aiVersions, (u, postId: string) => replyVersions(u, String(postId)))
   handle(IPC.aiDraftPost, (u, request: PostDraftRequest) => draftPost(u, request || ({} as PostDraftRequest)))
-  handle(IPC.aiSetupProject, (u, url: string) => setupFromWebsite(u, String(url ?? ''), (p) => send('projectSetup', p)))
+  handle(IPC.aiSetupProject, (u, url: string, documentIds?: string[]) => setupFromWebsite(u, String(url ?? ''), (p) => send('projectSetup', p), Array.isArray(documentIds) ? documentIds.map(String) : []))
+  handle(IPC.aiPickDocuments, (u) => pickDocuments(u.id, getWindow()))
   handle(IPC.aiCancelSetupProject, (u) => cancelSetup(u))
 
   // ---- reports and dashboard (members: their own actions; administrators: everyone's) ----

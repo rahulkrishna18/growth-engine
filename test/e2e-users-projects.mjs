@@ -89,6 +89,7 @@ try {
   // ---- projects ----
   await win.click('[data-nav="projects"]')
   await win.click('[data-new-project]')
+  await win.click('[data-setup-mode] [data-option="manual"]')
   await win.fill('[data-field="name"]', 'Helpdesk Copilot')
   await win.fill('[data-field="description"]', 'Drafts first replies for support teams.')
   await win.fill('[data-field="group-1"]', 'helpdesk, support desk')
@@ -188,6 +189,17 @@ try {
   record('P12', 'Reply marked replied: recorded with its post and project, post commented; a comment job is refused',
     reply.ok && reply.value.status === 'commented' && recorded?.status === 'posted' && recorded.job_id === null && recorded.project_id === project.id && !autoComment.ok,
     { error: reply.error, recorded, autoComment: autoComment.error })
+
+  // With the comment's own link: refused when it is not a comment link; otherwise tracked by its ID at once.
+  const second = await win.locator('[data-post]').nth(1).getAttribute('data-post')
+  const { platform: secondPlatform, url: secondUrl } = withDb((d) => d.prepare('SELECT platform, url FROM discovered_posts WHERE id = ?').get(second))
+  const goodLink = { x: 'https://x.com/me/status/123456789', reddit: `${secondUrl.replace(/\/?$/, '/')}_/zz9/`.replace(/(\/comments\/[a-z0-9]+)\/.*$/i, '$1/_/zz9/'), linkedin: `https://www.linkedin.com/feed/update/urn:li:activity:1?commentUrn=${encodeURIComponent('urn:li:comment:(activity:1,2)')}` }[secondPlatform]
+  const badReply = await win.evaluate((id) => window.jsd.posts.markReplied(id, 'Linked reply', undefined, 'https://example.com/nope'), second)
+  const linked = await win.evaluate(([id, link]) => window.jsd.posts.markReplied(id, 'Linked reply', undefined, link), [second, goodLink])
+  const linkedRow = withDb((d) => d.prepare('SELECT external_id, comment_url, id_source FROM comments WHERE post_id = ?').get(second))
+  record('P12b', 'Mark as replied with the comment link: a wrong link is refused; a right one is tracked by its ID',
+    !badReply.ok && linked.ok && linkedRow?.id_source === 'pasted' && !!linkedRow.external_id && !!linkedRow.comment_url,
+    { platform: secondPlatform, bad: badReply.error, error: linked.error, linkedRow })
 
   // Discovery for the project: runs per enabled platform; here every platform says why it could not.
   await win.click('[data-discover]')

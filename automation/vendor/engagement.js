@@ -19,8 +19,10 @@
 //            Reddit gives a net score (no separate likes) and no views or
 //            shares.
 //
-// Our comments are found by exact text and our own account, and only when
-// exactly one comment matches (see find* below); never by guessing.
+// Our comments are found among our own account's comments on the post: by
+// exact text first, then (the text may have been edited on the site) the only
+// one of ours, or the one clearly closest in words (pickOurComment); never by
+// guessing between close ones.
 
 const norm = (s) => String(s || '').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim();
 const toNumber = (v) => {
@@ -28,6 +30,40 @@ const toNumber = (v) => {
   const n = Number(String(v).replace(/,/g, ''));
   return Number.isFinite(n) ? n : null;
 };
+
+// ---- which of our comments on a post is this one ----
+const words = (s) => new Set(String(s || '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []);
+// Share of the wanted text's words found in a candidate (0..1); extra words
+// around it (LinkedIn's name and headline) do not lower it.
+function closeness(want, text) {
+  const w = words(want);
+  if (!w.size) return 0;
+  const t = words(text);
+  let n = 0;
+  for (const x of w) if (t.has(x)) n += 1;
+  return n / w.size;
+}
+const CLOCK_SLACK = 10 * 60_000;
+const MIN_CLOSE = 0.5;
+const CLEAR_LEAD = 0.2;
+// candidates: our account's comments on the post, [{ id, text, at? }].
+// before: when the person said it was posted (later ones are other comments);
+// exclude: IDs already tracked for our other comments. Exact text wins; else
+// the only candidate; else the closest, if close enough and clearly ahead.
+// Returns { match, how: 'exact' | 'only' | 'closest' } or { reason }.
+function pickOurComment(candidates, { text, before, exclude = [], isExact }) {
+  const want = norm(text);
+  const same = isExact || ((c) => norm(c.text) === want);
+  const left = candidates.filter((c) => !exclude.includes(c.id) && !(before && c.at && c.at > before + CLOCK_SLACK));
+  const exact = left.filter(same);
+  if (exact.length === 1) return { match: exact[0], how: 'exact' };
+  if (exact.length > 1) return { reason: 'more than one comment with this text' };
+  if (!left.length) return { reason: 'not found on the post' };
+  if (left.length === 1) return { match: left[0], how: 'only' };
+  const scored = left.map((c) => ({ c, s: closeness(want, c.text) })).sort((a, b) => b.s - a.s);
+  if (scored[0].s >= MIN_CLOSE && scored[0].s - scored[1].s >= CLEAR_LEAD) return { match: scored[0].c, how: 'closest' };
+  return { reason: 'more than one comment of ours on the post, none clearly this one' };
+}
 
 // ---- page data, collected while it arrives ----
 // LinkedIn streams its page data and can cancel a stream once drawn; reading
@@ -102,8 +138,9 @@ function xTweetsFromPayload(payload, out = new Map(), seen = new Set()) {
     const handle = (user && ((user.core && user.core.screen_name) || (user.legacy && user.legacy.screen_name))) || legacy.screen_name || '';
     const note = payload.note_tweet && payload.note_tweet.note_tweet_results && payload.note_tweet.note_tweet_results.result;
     const views = payload.views && payload.views.state === 'EnabledWithCount' ? toNumber(payload.views.count) : null;
+    const at = Date.parse(legacy.created_at || '');
     out.set(String(payload.rest_id), {
-      id: String(payload.rest_id), handle, text: xVisibleText(legacy, note && note.text), inReplyTo: String(legacy.in_reply_to_status_id_str || ''),
+      id: String(payload.rest_id), handle, text: xVisibleText(legacy, note && note.text), inReplyTo: String(legacy.in_reply_to_status_id_str || ''), at: Number.isFinite(at) ? at : null,
       likes: toNumber(legacy.favorite_count), replies: toNumber(legacy.reply_count), reposts: toNumber(legacy.retweet_count),
       quotes: toNumber(legacy.quote_count), bookmarks: toNumber(legacy.bookmark_count), views,
     });
@@ -114,12 +151,15 @@ function xTweetsFromPayload(payload, out = new Map(), seen = new Set()) {
 
 const xMetrics = (t) => ({ likes: t.likes, replies: t.replies, shares: t.reposts, views: t.views, extra: { quotes: t.quotes, bookmarks: t.bookmarks } });
 
+// Our replies to that post (same account, replying to it).
+function ourXReplies(tweets, { handle, parentId }) {
+  return [...tweets.values()].filter((t) => t.handle.toLowerCase() === String(handle).toLowerCase() && (!parentId || t.inReplyTo === String(parentId)));
+}
 // Our reply: same account, same visible text, replying to that post. Only
 // a single match counts.
 function findXReply(tweets, { text, handle, parentId, exclude = [] }) {
   const want = norm(text);
-  return [...tweets.values()].filter((t) => t.handle.toLowerCase() === String(handle).toLowerCase()
-    && t.text === want && (!parentId || t.inReplyTo === String(parentId)) && !exclude.includes(t.id));
+  return ourXReplies(tweets, { handle, parentId }).filter((t) => t.text === want && !exclude.includes(t.id));
 }
 
 let xHandleCache = '';
@@ -211,6 +251,19 @@ async function findLinkedInComments(page, { text, profile }) {
       .map((el) => el.id.replace('replaceableComment_', ''));
   }, { head: norm(text).slice(0, 150), profile });
 }
+// All our comments on the open post page, each with its own text (replies
+// inside it left out). The text also holds our name and headline, so it is
+// only used to tell our comments apart, never saved.
+async function ourLinkedInComments(page, { profile }) {
+  return page.evaluate(({ profile }) => {
+    const ours = (el) => [...el.querySelectorAll('a[href*="/in/"]')].slice(0, 2).some((a) => (a.getAttribute('href') || '').includes(`/in/${profile}/`) || (a.getAttribute('href') || '').endsWith(`/in/${profile}`));
+    return [...document.querySelectorAll('[id^="replaceableComment_urn:li:comment:"]')].filter(ours).map((el) => {
+      const copy = el.cloneNode(true);
+      copy.querySelectorAll('[id^="replaceableComment_urn:li:comment:"]').forEach((n) => n.remove());
+      return { id: el.id.replace('replaceableComment_', ''), text: (copy.textContent || '').replace(/\s+/g, ' ').trim() };
+    });
+  }, { profile });
+}
 const linkedInCommentUrl = (urn) => {
   const m = /^urn:li:comment:\((activity|ugcPost):(\d+),\d+\)$/.exec(urn);
   return m ? `https://www.linkedin.com/feed/update/urn:li:${m[1]}:${m[2]}/?commentUrn=${encodeURIComponent(urn)}` : '';
@@ -230,20 +283,24 @@ async function redditUser(page) {
   redditUserCache = (me.body && me.body.data && me.body.data.name) || '';
   return redditUserCache;
 }
-// Our comment in a thread's comment tree: same account, same text.
-function findRedditComments(tree, { text, user, exclude = [] }) {
-  const want = norm(text);
+// Our comments in a thread's comment tree (also replies), with text and time.
+function ourRedditComments(tree, { user }) {
   const found = [];
   const walk = (node) => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) { node.forEach(walk); return; }
     if (node.kind === 't1' && node.data) {
-      if (node.data.author === user && norm(node.data.body) === want && !exclude.includes(node.data.name)) found.push({ id: node.data.name, url: `https://www.reddit.com${node.data.permalink}` });
+      if (node.data.author === user) found.push({ id: node.data.name, url: `https://www.reddit.com${node.data.permalink}`, text: norm(node.data.body), at: node.data.created_utc ? node.data.created_utc * 1000 : null });
       walk(node.data.replies);
     } else if (node.data) walk(node.data.children);
   };
   walk(tree);
   return found;
+}
+// Our comment in a thread's comment tree: same account, same text.
+function findRedditComments(tree, { text, user, exclude = [] }) {
+  const want = norm(text);
+  return ourRedditComments(tree, { user }).filter((c) => c.text === want && !exclude.includes(c.id)).map((c) => ({ id: c.id, url: c.url }));
 }
 // Direct replies to one comment, from /comments/<post>/_/<comment>.json.
 function redditReplyCount(body) {
@@ -273,7 +330,7 @@ async function collectX(page, items, limit) {
     try {
       const { tweets, missing } = await xPageTweets(page, item.pageUrl);
       const t = tweets.get(id);
-      if (t) results.push({ key: item.key, metrics: xMetrics(t), source: 'page_data' });
+      if (t) results.push({ key: item.key, metrics: xMetrics(t), source: 'page_data', ...(item.kind === 'comment' ? { text: t.text } : {}) });
       else results.push({ key: item.key, missing: missing ? 'X says it is unavailable or deleted' : 'not in the page data' , gone: missing });
     } catch (e) { results.push({ key: item.key, error: String(e.message || e).split('\n')[0] }); }
   }
@@ -339,20 +396,23 @@ async function collectReddit(page, items, limit) {
       const thread = await redditGet(page, `/comments/${post}/_/${id.replace(/^t1_/, '')}.json?raw_json=1&depth=2&limit=100`);
       metrics.replies = thread.body ? redditReplyCount(thread.body) : null;
     }
-    results.push({ key: item.key, metrics, source: 'api' });
+    results.push({ key: item.key, metrics, source: 'api', ...(item.kind === 'comment' && data.body ? { text: norm(data.body) } : {}) });
   }
   return { results, used };
 }
 
-// ---- finding an older comment (posted before IDs were saved) ----
-// { found: 1, id, url } only for exactly one match; otherwise the reason.
-async function findComment(platform, page, { postUrl, text }) {
+// ---- finding a comment we have no ID for (posted by hand, or before IDs were saved) ----
+// before: when it was marked posted; exclude: IDs of our other tracked
+// comments. { found: 1, id, url, how, text? } only for a sure match (text:
+// as it is on the site, X and Reddit only); otherwise the reason.
+async function findComment(platform, page, { postUrl, text, before, exclude = [] }) {
+  const answer = (r, used, toResult) => (r.match ? { found: 1, how: r.how, used, ...toResult(r.match) } : { found: 0, reason: r.reason, used });
   if (platform === 'x') {
     const handle = await xHandle(page);
     const parentId = (/\/status\/(\d+)/.exec(postUrl) || [])[1];
     const { tweets } = await xPageTweets(page, postUrl);
-    const m = findXReply(tweets, { text, handle, parentId });
-    return m.length === 1 ? { found: 1, id: `x:${m[0].id}`, url: `https://x.com/${handle}/status/${m[0].id}`, used: 2 } : { found: m.length, reason: m.length ? 'more than one reply with this text' : 'not found on the post', used: 2 };
+    const r = pickOurComment(ourXReplies(tweets, { handle, parentId }).map((t) => ({ id: `x:${t.id}`, text: t.text, at: t.at })), { text, before, exclude });
+    return answer(r, 2, (m) => ({ id: m.id, url: `https://x.com/${handle}/status/${m.id.replace(/^x:/, '')}`, text: m.text }));
   }
   if (platform === 'linkedin') {
     const profile = await linkedInProfileId(page);
@@ -363,23 +423,24 @@ async function findComment(platform, page, { postUrl, text }) {
       await page.waitForTimeout(4000);
       data = await capture.text();
     } finally { capture.stop(); }
-    const urns = await findLinkedInComments(page, { text, profile });
+    const head = norm(text).slice(0, 150);
+    const r = pickOurComment(await ourLinkedInComments(page, { profile }), { text, exclude, isExact: (c) => c.text.includes(head) });
     const postUrn = (/urn:li:(?:activity|ugcPost|share):\d+/.exec(postUrl) || [])[0] || '';
-    if (urns.length === 1) return { found: 1, id: urns[0], url: linkedInCommentUrl(urns[0]), used: 2 };
-    return { found: urns.length, reason: urns.length ? 'more than one comment with this text' : postUrn && linkedInHidesComments(data, postUrn) ? 'LinkedIn hides this comment on the post' : 'not found on the post', used: 2 };
+    if (!r.match && /not found/.test(r.reason) && postUrn && linkedInHidesComments(data, postUrn)) r.reason = 'LinkedIn hides this comment on the post';
+    return answer(r, 2, (m) => ({ id: m.id, url: linkedInCommentUrl(m.id) }));
   }
   await page.goto('https://www.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
   const user = await redditUser(page);
   const post = (/\/comments\/([a-z0-9]+)/i.exec(postUrl) || [])[1];
   if (!user || !post) return { found: 0, reason: !user ? 'not signed in to Reddit' : 'not a Reddit post link', used: 2 };
   const tree = await redditGet(page, `/comments/${post}.json?raw_json=1&limit=500&sort=new`);
-  const m = findRedditComments(tree.body, { text, user });
-  return m.length === 1 ? { found: 1, id: m[0].id, url: m[0].url, used: 3 } : { found: m.length, reason: m.length ? 'more than one comment with this text' : 'not found in the thread', used: 3 };
+  const r = pickOurComment(ourRedditComments(tree.body, { user }), { text, before, exclude });
+  return answer(r, 3, (m) => ({ id: m.id, url: m.url, text: m.text }));
 }
 
 module.exports = {
-  captureResponses, xVisibleText, xTweetsFromPayload, xMetrics, findXReply, xHandle, xPageTweets,
-  linkedInPostMetrics, linkedInCommentMetrics, linkedInHidesComments, linkedInProfileId, findLinkedInComments, linkedInCommentUrl, isLinkedInPageData,
-  redditGet, redditUser, findRedditComments, redditReplyCount, redditItemMetrics,
+  captureResponses, closeness, pickOurComment, xVisibleText, xTweetsFromPayload, xMetrics, ourXReplies, findXReply, xHandle, xPageTweets,
+  linkedInPostMetrics, linkedInCommentMetrics, linkedInHidesComments, linkedInProfileId, findLinkedInComments, ourLinkedInComments, linkedInCommentUrl, isLinkedInPageData,
+  redditGet, redditUser, ourRedditComments, findRedditComments, redditReplyCount, redditItemMetrics,
   collectX, collectLinkedIn, collectReddit, findComment, norm,
 };

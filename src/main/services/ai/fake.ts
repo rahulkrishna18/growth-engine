@@ -7,10 +7,12 @@ export function fakeAnswer(kind: string, prompt: string): unknown {
   const LABELS: Record<string, string> = { 'direct answer': 'answer', 'own experience': 'experience', 'practical tip': 'practical_tip', counterpoint: 'counterpoint', 'a real question': 'question' }
   const angle = LABELS[(/Take this angle: ([^,]+), meaning/.exec(prompt)?.[1] || '').trim()] || 'answer'
   if (kind === 'project_setup') {
-    // The name from the home page's title; the notes list every page title the prompt carried.
+    // The name from the home page's title, else a document's first line; the
+    // notes list every page title and document the prompt carried.
     const titles = [...prompt.matchAll(/<page url="[^"]*" title="([^"]*)">/g)].map((m) => m[1])
+    const docs = [...prompt.matchAll(/<document name="([^"]*)"[^>]*>\n([^\n]*)/g)].map((m) => ({ name: m[1], first: m[2] }))
     return {
-      name: (titles[0] || 'Test product').split(/\s+[|·:]\s+|\s+-\s+/)[0],
+      name: (titles[0] || docs[0]?.first || 'Test product').split(/\s+[|·:]\s+|\s+-\s+/)[0],
       description: 'Test mode: a helpdesk for small support teams.',
       context: 'Who it is for: small support teams.\nWhat it does: shared inbox and suggested answers.\nTest mode: canned setup.',
       brandRules: 'Never name a customer or competitor.\nNever invent numbers or prices.',
@@ -18,7 +20,7 @@ export function fakeAnswer(kind: string, prompt: string): unknown {
       requiredKeywordGroups: [['helpdesk', 'help desk', 'support desk'], ['backlog', 'slow replies', 'response time']],
       excludeKeywords: ['hiring', 'internship'],
       searchPhrases: { linkedin: ['support team backlog'], reddit: ['helpdesk for a small team', 'support backlog', 'shared inbox for support', 'helpdesk recommendation', 'support tickets piling up', 'slow support replies', 'best helpdesk 2026'], x: ['helpdesk backlog'] },
-      notes: { context: `Test mode: read ${titles.length} pages: ${titles.join(' / ')}`, keywords: 'Test mode: canned keywords.', searchPhrases: 'Test mode: canned phrases.', brandRules: 'Test mode: suggested defaults.' },
+      notes: { context: `Test mode: read ${titles.length} pages: ${titles.join(' / ')}${docs.length ? `; ${docs.length} documents: ${docs.map((d) => d.name).join(' / ')}` : ''}`, keywords: 'Test mode: canned keywords.', searchPhrases: 'Test mode: canned phrases.', brandRules: 'Test mode: suggested defaults.' },
       gaps: ['Test mode: no pricing found.'],
     }
   }

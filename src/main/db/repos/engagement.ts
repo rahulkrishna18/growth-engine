@@ -76,13 +76,33 @@ export function commentsNeedingId(db: DB, platform: Platform, limit: number): { 
     WHERE t.kind = 'comment' AND t.platform = ? AND t.state = 'active' AND t.external_id = '' AND c.id_source IS NULL
     ORDER BY t.published_at DESC LIMIT ?`).all(platform, limit) as { targetId: string; commentId: string; postUrl: string; text: string }[]
 }
-// The answer of findComment: an ID only for a single sure match.
-export function setCommentIdentity(db: DB, targetId: string, found: { id?: string; url?: string; reason?: string }, now = Date.now()): void {
+// IDs already tracked for our other comments on the same post, so a lookup
+// never takes one of those for this comment.
+export function otherCommentIds(db: DB, commentId: string): string[] {
+  return (db.prepare(`SELECT o.external_id AS id FROM comments c JOIN comments o ON o.platform = c.platform AND o.post_url = c.post_url AND o.id != c.id
+    WHERE c.id = ? AND o.external_id IS NOT NULL`).all(commentId) as { id: string }[]).map((r) => r.id)
+}
+// The comment's text as it is on the site (it may have been edited there after
+// it was copied); "edited" follows, when it started as an AI suggestion.
+export function syncCommentText(db: DB, commentId: string, text: string): boolean {
+  const next = String(text || '').replace(/\s+/g, ' ').trim()
+  const c = stmt(db, 'SELECT text, suggestion_id FROM comments WHERE id = ?').get(commentId) as { text: string; suggestion_id: string | null } | undefined
+  if (!next || !c || c.text.replace(/\s+/g, ' ').trim() === next) return false
+  const s = c.suggestion_id ? stmt(db, 'SELECT comment FROM ai_suggestions WHERE id = ?').get(c.suggestion_id) as { comment: string | null } | undefined : undefined
+  const edited = s ? (next !== String(s.comment || '').replace(/\s+/g, ' ').trim() ? 1 : 0) : null
+  stmt(db, 'UPDATE comments SET text = ?, edited = COALESCE(?, edited) WHERE id = ?').run(next, edited, commentId)
+  return true
+}
+
+// The answer of findComment: an ID only for a sure match (with the text as
+// it is on the site, when the platform gives it).
+export function setCommentIdentity(db: DB, targetId: string, found: { id?: string; url?: string; text?: string; reason?: string }, now = Date.now()): void {
   const t = stmt(db, 'SELECT ref_id, platform, published_at FROM engagement_targets WHERE id = ?').get(targetId) as { ref_id: string; platform: Platform; published_at: number } | undefined
   if (!t) return
   db.transaction(() => {
     if (found.id) {
       stmt(db, "UPDATE comments SET external_id = ?, comment_url = ?, id_source = 'matched', id_note = NULL WHERE id = ?").run(found.id, found.url || null, t.ref_id)
+      if (found.text) syncCommentText(db, t.ref_id, found.text)
       const c = stmt(db, 'SELECT post_url, comment_url FROM comments WHERE id = ?').get(t.ref_id) as { post_url: string; comment_url: string | null }
       stmt(db, 'UPDATE engagement_targets SET external_id = ?, page_url = ?, next_check_at = ?, note = NULL, updated_at = ? WHERE id = ?')
         .run(found.id, commentPage(t.platform, c.post_url, c.comment_url), now, now, targetId)
@@ -100,7 +120,8 @@ export function dueTargets(db: DB, platform: Platform, now: number, limit: numbe
 }
 export const getTarget = (db: DB, id: string): TargetRow | undefined => stmt(db, 'SELECT * FROM engagement_targets WHERE id = ?').get(id) as TargetRow | undefined
 
-export interface CheckResult { metrics?: EngagementMetrics & { extra?: EngagementExtra }; source?: string; gone?: boolean; missing?: string; error?: string }
+// text: a comment's text as read on the site (X and Reddit).
+export interface CheckResult { metrics?: EngagementMetrics & { extra?: EngagementExtra }; source?: string; gone?: boolean; missing?: string; error?: string; text?: string }
 const MAX_MISSES = 3
 // One check's outcome: numbers (a snapshot, unless nothing changed), not
 // found (three times in a row: stop), gone, or an error (try again in an hour).
@@ -108,6 +129,7 @@ export function recordCheck(db: DB, targetId: string, r: CheckResult, now = Date
   const t = getTarget(db, targetId)
   if (!t) return
   db.transaction(() => {
+    if (t.kind === 'comment' && r.text) syncCommentText(db, t.ref_id, r.text)
     if (r.metrics) {
       const m = r.metrics
       const extra = JSON.stringify(m.extra || {})
@@ -193,7 +215,7 @@ export function pick(platform: Platform, due: TargetRow[], budget: number): { ta
 // One day's manual check: what was published in [from, to) that this person
 // may see (userId null: everyone's). Older comments without an ID are looked
 // up first; items read less than `freshMs` ago are left alone.
-export interface DayPlan { find: { targetId: string; postUrl: string; text: string }[]; read: TargetRow[]; fresh: number }
+export interface DayPlan { find: { targetId: string; postUrl: string; text: string; before: number }[]; read: TargetRow[]; fresh: number }
 export function planDay(db: DB, q: { from: number; to: number; userId: string | null; now: number; freshMs: number }): Record<Platform, DayPlan> {
   const plan = { linkedin: { find: [], read: [], fresh: 0 }, reddit: { find: [], read: [], fresh: 0 }, x: { find: [], read: [], fresh: 0 } } as Record<Platform, DayPlan>
   const rows = db.prepare(`SELECT t.*, c.text AS c_text, c.post_url AS c_post_url, c.id_source AS c_id_source FROM engagement_targets t
@@ -203,7 +225,7 @@ export function planDay(db: DB, q: { from: number; to: number; userId: string | 
     const p = plan[row.platform]
     if (row.state === 'gone' || row.state === 'untrackable') continue
     if (row.kind === 'comment' && !row.external_id) {
-      if (!row.c_id_source && row.c_post_url && row.c_text) p.find.push({ targetId: row.id, postUrl: row.c_post_url, text: row.c_text })
+      if (!row.c_id_source && row.c_post_url && row.c_text) p.find.push({ targetId: row.id, postUrl: row.c_post_url, text: row.c_text, before: row.published_at })
       continue
     }
     if (!row.external_id || !row.page_url) continue

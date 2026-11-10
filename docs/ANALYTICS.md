@@ -60,11 +60,26 @@ each one up once.
 | LinkedIn | On the post page: the comment element `replaceableComment_urn:li:comment:(…)` that holds our text and is written by our profile, and was not there before posting. | The same, on the post page. |
 | Reddit | The thread's comments (API): ours, with the same text, not there before posting. | The same. |
 
-**Rule:** an ID is saved only when **exactly one** comment matches (our
-account, exact text — on LinkedIn its first 150 characters, as LinkedIn may
-shorten long comments — and, on X, the post it replies to). Two identical
-comments, or none, means the comment is marked **untrackable** with the reason;
-nothing is guessed.
+**Rule:** an ID is saved only for a **sure** match among our account's
+comments on that post (on X, replies to that post), leaving out comments of
+ours already tracked there and, on X and Reddit, ones posted after the reply
+was marked posted:
+1. exactly one with the same text (on LinkedIn its first 150 characters, as
+   LinkedIn may shorten long comments); else
+2. the only comment of ours left (its text was edited on the site); else
+3. the one clearly closest in words (at least half the copied words, and
+   20 points ahead of the next).
+
+Two identical comments, several equally close, or none, means the comment is
+marked **untrackable** with the reason; nothing is guessed.
+
+**Replies posted by hand (Copy & open).** The app doesn't post replies; it
+copies them, and the person marks them posted. The comment's own link may be
+pasted then ("Link to your comment"), and it is tracked by that ID at once
+(`id_source = 'pasted'`); otherwise it is found as above on the next Check.
+Edits on the site are kept: on X and Reddit, each reading saves the comment's
+current text (and `edited`, when it started as an AI suggestion). LinkedIn's
+comment text on the page includes the name and headline, so it is not saved.
 
 Verified on 13 October 2026:
 

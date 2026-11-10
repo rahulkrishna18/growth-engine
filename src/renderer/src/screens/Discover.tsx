@@ -19,8 +19,10 @@ export function Discover() {
   const [mustContain, setMustContain] = useState('')
   const [limit, setLimit] = useState(10)
   const [sort, setSort] = useState('relevance')
+  // The last 7 days by default on every platform, as for new projects.
   const [time, setTime] = useState('week')
-  const [datePosted, setDatePosted] = useState('')
+  const [datePosted, setDatePosted] = useState('past-week')
+  const [xTime, setXTime] = useState('week')
   const [order, setOrder] = useState('latest')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -31,7 +33,7 @@ export function Discover() {
     const r = await window.jsd.jobs.run<{ posts: FoundPost[]; ms: number }>({
       kind: 'discover', platform,
       label: `Search ${PLATFORM_LABEL[platform]}: ${lines(queries).join(', ').slice(0, 60)}`,
-      args: { queries: lines(queries), mustContain: lines(mustContain), limit, filters: { sort, time, datePosted, order } },
+      args: { queries: lines(queries), mustContain: lines(mustContain), limit, filters: { sort, time: platform === 'x' ? xTime : time, datePosted, order } },
     })
     setBusy(false)
     if (r.ok) setResults({ platform, posts: r.value.posts, ms: r.value.ms })
@@ -59,7 +61,11 @@ export function Discover() {
             </>}
             {platform === 'linkedin' && <Field label="Date posted" className="w-40"><Select value={datePosted} onChange={(e) => setDatePosted(e.target.value)}>
               <option value="">any time</option><option value="past-24h">past 24 hours</option><option value="past-week">past week</option><option value="past-month">past month</option></Select></Field>}
-            {platform === 'x' && <Field label="Order" className="w-32"><Select value={order} onChange={(e) => setOrder(e.target.value)}><option value="latest">latest</option><option value="top">top</option></Select></Field>}
+            {platform === 'x' && <>
+              <Field label="Order" className="w-32"><Select value={order} onChange={(e) => setOrder(e.target.value)}><option value="latest">latest</option><option value="top">top</option></Select></Field>
+              <Field label="Date posted" className="w-40"><Select value={xTime} onChange={(e) => setXTime(e.target.value)} data-quick-x-time>
+                <option value="all">any time</option><option value="day">past 24 hours</option><option value="week">past week</option><option value="month">past month</option></Select></Field>
+            </>}
             {platform !== 'linkedin' && <Field label="Limit per phrase" className="w-32"><Input type="number" min={1} max={MAX_POSTS_PER_PHRASE} value={limit} onChange={(e) => setLimit(Math.min(MAX_POSTS_PER_PHRASE, Number(e.target.value) || 10))} /></Field>}
             <Button type="submit" busy={busy} icon={<Search className="size-4" />} className="ml-auto" data-search>Search</Button>
           </div>

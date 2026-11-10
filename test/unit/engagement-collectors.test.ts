@@ -36,6 +36,36 @@ describe('X', () => {
     const two = e.xTweetsFromPayload(detail(tweet('200', 'Me', '@them Nice', [6, 10], { in_reply_to_status_id_str: '100' }), tweet('202', 'Me', '@them Nice', [6, 10], { in_reply_to_status_id_str: '100' })))
     expect(e.findXReply(two, { text: 'Nice', handle: 'Me', parentId: '100' })).toHaveLength(2)
   })
+
+  it('lists our replies to the post with their time, for a reply edited on X', () => {
+    const tweets = e.xTweetsFromPayload(detail(tweet('200', 'Me', '@them Edited on X', [6, 17], { in_reply_to_status_id_str: '100', created_at: 'Fri Nov 06 10:00:00 +0000 2026' }), tweet('201', 'other', '@them Hi', [6, 8], { in_reply_to_status_id_str: '100' })))
+    expect(e.ourXReplies(tweets, { handle: 'me', parentId: '100' })).toMatchObject([{ id: '200', text: 'Edited on X', at: Date.UTC(2026, 10, 6, 10) }])
+  })
+})
+
+// ---- which of our comments is this one (edited on the site, or not) ----
+describe('our comment on a post', () => {
+  const copied = 'We split triage from answering and it halved our support backlog in a month'
+  it('exact text wins; two with the same text are not "found"', () => {
+    expect(e.pickOurComment([{ id: 'a', text: 'Old one' }, { id: 'b', text: copied }], { text: copied })).toMatchObject({ match: { id: 'b' }, how: 'exact' })
+    expect(e.pickOurComment([{ id: 'a', text: copied }, { id: 'b', text: copied }], { text: copied }).reason).toMatch(/more than one/)
+  })
+  it('edited on the site: the only comment of ours, or the one clearly closest in words', () => {
+    expect(e.pickOurComment([{ id: 'a', text: 'Totally rewritten' }], { text: copied })).toMatchObject({ match: { id: 'a' }, how: 'only' })
+    const edited = 'We split triage from answering, and it halved our support backlog within a month!'
+    expect(e.pickOurComment([{ id: 'a', text: 'Thanks for sharing this' }, { id: 'b', text: edited }], { text: copied })).toMatchObject({ match: { id: 'b' }, how: 'closest' })
+  })
+  it('never guesses between close ones; skips comments already tracked and ones posted after it was marked', () => {
+    expect(e.pickOurComment([{ id: 'a', text: 'Thanks for sharing' }, { id: 'b', text: 'Great point here' }], { text: copied }).reason).toMatch(/none clearly/)
+    expect(e.pickOurComment([{ id: 'a', text: copied }, { id: 'b', text: 'Something else' }], { text: copied, exclude: ['a'] })).toMatchObject({ match: { id: 'b' }, how: 'only' })
+    const marked = Date.UTC(2026, 10, 6, 10)
+    expect(e.pickOurComment([{ id: 'a', text: 'Edited', at: marked - 60_000 }, { id: 'b', text: 'A later comment', at: marked + 3_600_000 }], { text: copied, before: marked })).toMatchObject({ match: { id: 'a' }, how: 'only' })
+    expect(e.pickOurComment([], { text: copied }).reason).toMatch(/not found/)
+  })
+  it('counts words, not their order or punctuation; extra words around them do not lower it', () => {
+    expect(e.closeness('Halved our backlog', 'Ada Admin · Founder — halved our backlog. Like Reply')).toBe(1)
+    expect(e.closeness('one two three four', 'one two')).toBe(0.5)
+  })
 })
 
 // ---- LinkedIn ----
@@ -85,6 +115,10 @@ describe('Reddit', () => {
     const tree = [listing({ kind: 't3', data: { name: 't3_abc' } }), listing(t1('t1_a', 'someone', 'Same words'), t1('t1_b', 'other', 'Hello', listing(t1('t1_c', 'me', 'Same words'))))]
     expect(e.findRedditComments(tree, { text: 'Same  words', user: 'me' })).toEqual([{ id: 't1_c', url: 'https://www.reddit.com/r/x/comments/abc/t/c/' }])
     expect(e.findRedditComments(tree, { text: 'Same words', user: 'me', exclude: ['t1_c'] })).toEqual([])
+  })
+  it('lists all our comments in a thread with text and time, for one edited on Reddit', () => {
+    const tree = [listing(), listing({ kind: 't1', data: { ...t1('t1_c', 'me', 'Edited  on Reddit').data, created_utc: 1_800_000_000 } }, t1('t1_d', 'other', 'Hi'))]
+    expect(e.ourRedditComments(tree, { user: 'me' })).toEqual([{ id: 't1_c', url: 'https://www.reddit.com/r/x/comments/abc/t/c/', text: 'Edited on Reddit', at: 1_800_000_000_000 }])
   })
   it('counts direct replies, including the ones Reddit folds into "more"', () => {
     const body = [listing(), listing(t1('t1_c', 'me', 'x', listing(t1('t1_d', 'a', 'r1'), t1('t1_e', 'b', 'r2'), { kind: 'more', data: { count: 3 } })))]

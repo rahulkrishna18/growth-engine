@@ -9,7 +9,7 @@ import type { AnalyticsLimitsStatus, PublicUser } from '@shared/types'
 import { startOfDay } from '@shared/report-labels'
 import { closeDatabase, db, initDatabase } from '../../src/main/db'
 import {
-  analyticsUsage, commentsNeedingId, dueTargets, getTarget, nextCheckAt, pick, planDay, recordCheck, setCommentIdentity, syncTargets, type TargetRow,
+  analyticsUsage, commentsNeedingId, dueTargets, getTarget, nextCheckAt, otherCommentIds, pick, planDay, recordCheck, setCommentIdentity, syncCommentText, syncTargets, type TargetRow,
 } from '../../src/main/db/repos/engagement'
 import { findUserByEmail, insertUser, toPublicUser } from '../../src/main/db/repos/users'
 import { buildAnalytics, dailyGains } from '../../src/main/services/analytics'
@@ -177,5 +177,31 @@ describe('checking one day', () => {
     expect([mine.x.find.length, mine.x.read.map((t) => t.ref_id)]).toEqual([0, ['c3']])
     const yesterday = planDay(db(), { from: startOfDay(NOW, -1), to: startOfDay(NOW), userId: null, now: NOW, freshMs: 0 })
     expect(yesterday.linkedin.read.map((t) => t.ref_id)).toEqual(['c1'])
+  })
+})
+
+describe('a reply posted by hand and edited on the site', () => {
+  it('is looked up with when it was marked posted, skipping our comments already tracked on that post', () => {
+    db().prepare(`INSERT INTO comments (id, user_id, project_id, platform, post_url, text, status, created_at, posted_at) VALUES ('c6', 'max', 'pm', 'x', 'https://x.com/them/status/444', 'Second reply', 'posted', ?, ?)`).run(NOW - H, NOW - H)
+    syncTargets(db(), NOW)
+    const find = planDay(db(), { from: startOfDay(NOW), to: startOfDay(NOW, 1), userId: 'max', now: NOW, freshMs: 0 }).x.find
+    expect(find).toEqual([{ targetId: target('comment', 'c6').id, postUrl: 'https://x.com/them/status/444', text: 'Second reply', before: NOW - H }])
+    expect(otherCommentIds(db(), 'c6')).toEqual(['x:555'])                   // c3, on the same post
+  })
+
+  it('found: tracked by its ID, and the saved text becomes the text on the site', () => {
+    setCommentIdentity(db(), target('comment', 'c6').id, { id: 'x:666', url: 'https://x.com/me/status/666', text: 'Second reply, edited  on X' }, NOW)
+    expect(db().prepare("SELECT text, external_id, id_source FROM comments WHERE id = 'c6'").get()).toEqual({ text: 'Second reply, edited on X', external_id: 'x:666', id_source: 'matched' })
+    expect(target('comment', 'c6')).toMatchObject({ external_id: 'x:666', page_url: 'https://x.com/me/status/666', state: 'active' })
+  })
+
+  it('a later edit is picked up when its numbers are read; "edited" follows the AI suggestion it started from', () => {
+    db().prepare("INSERT INTO ai_suggestions (id, kind, model, comment, created_at) VALUES ('s1', 'analysis', 'test', 'Nice', 1)").run()
+    db().prepare("UPDATE comments SET suggestion_id = 's1', edited = 0 WHERE id = 'c3'").run()
+    recordCheck(db(), target('comment', 'c3').id, { metrics: { likes: 2, replies: 0, shares: 0, views: 12 }, text: 'Nice, and thanks' }, NOW + 2 * DAY)
+    expect(db().prepare("SELECT text, edited FROM comments WHERE id = 'c3'").get()).toEqual({ text: 'Nice, and thanks', edited: 1 })
+    expect(syncCommentText(db(), 'c3', 'Nice,  and thanks')).toBe(false)     // same words and spacing: no change
+    syncCommentText(db(), 'c3', 'Nice')
+    expect(db().prepare("SELECT edited FROM comments WHERE id = 'c3'").get()).toEqual({ edited: 0 })
   })
 })

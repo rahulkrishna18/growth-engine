@@ -139,7 +139,11 @@ export interface ActivityEntry {
 export type MatchingMode = 'strict' | 'high_recall'
 export const MAX_SEARCH_PHRASES = 5        // per platform, in a project
 export const MAX_POSTS_PER_PHRASE = 20     // posts read per search phrase (Reddit, X, Quick search)
+// time: Reddit's search period; X: day / week / month / all (a since: date). datePosted: LinkedIn's.
 export interface PlatformFilters { sort?: string; time?: string; datePosted?: string; order?: string; limit?: number }
+// What a new project searches: posts from the last 7 days on every platform.
+// Projects saved earlier keep what they had (X without a time: any time).
+export const NEW_PROJECT_FILTERS: Record<Platform, PlatformFilters> = { linkedin: { datePosted: 'past-week' }, reddit: { time: 'week' }, x: { time: 'week' } }
 export interface ProjectPlatform {
   platform: Platform
   enabled: boolean
@@ -281,12 +285,15 @@ export interface AiStatus {
 // the person to review and edit before saving (nothing is saved here).
 export interface ProjectSetupResult {
   input: ProjectInput
-  url: string                                   // where the site was read (after redirects)
+  url: string                                   // where the site was read (after redirects); '' with documents only
   pages: { url: string; title: string }[]       // the pages read
+  documents: { name: string; truncated: boolean }[]   // the product documents read (truncated: only the start fitted)
   notes: { context: string; keywords: string; searchPhrases: string; brandRules: string }   // where each part came from
-  gaps: string[]                                // what the site did not say, to check or add
+  gaps: string[]                                // what the site and documents did not say, to check or add
 }
-export interface ProjectSetupProgress { stage: 'reading' | 'analysing'; pages: number; current?: string }
+export interface ProjectSetupProgress { stage: 'reading' | 'documents' | 'analysing'; pages: number; documents?: number; current?: string }
+// A product document chosen for AI setup (its file stays on disk; the window only gets this ID).
+export interface PickedDocument { id: string; name: string; size: number; error?: string }
 export const AI_MODELS: { id: string; label: string }[] = [
   { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6' },
   { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5' },

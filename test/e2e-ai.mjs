@@ -50,6 +50,7 @@ try {
   // ---- the project, with automatic suggestions on ----
   await win.click('[data-nav="projects"]')
   await win.click('[data-new-project]')
+  await win.click('[data-setup-mode] [data-option="manual"]')
   await win.fill('[data-field="name"]', 'Helpdesk Copilot')
   await win.fill('[data-field="description"]', 'Drafts first replies for support teams.')
   await win.fill('[data-field="group-1"]', 'helpdesk, support desk')

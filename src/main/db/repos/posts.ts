@@ -159,12 +159,13 @@ export function insertComment(db: DB, c: {
   status: 'posted' | 'failed'; jobId: string | null; error?: { message: string; code?: string; submissionPhase?: string }; at: number
   suggestionId?: string | null; edited?: boolean | null   // from an AI suggestion, and whether the person changed it
   externalId?: string | null; commentUrl?: string | null  // the comment's own ID and link, when captured while posting
+  idSource?: 'captured' | 'pasted'                        // pasted: the person gave its link (posted by hand)
 }): boolean {
   return stmt(db, `INSERT OR IGNORE INTO comments (id, user_id, project_id, post_id, platform, post_url, text, status, job_id, error_message, error_code, submission_phase, created_at, posted_at, suggestion_id, edited, external_id, comment_url, id_source)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), c.userId, c.projectId, c.postId, c.platform, c.postUrl, c.text, c.status, c.jobId,
     c.error?.message ?? null, c.error?.code ?? null, c.error?.submissionPhase ?? null, c.at, c.status === 'posted' ? c.at : null,
     c.suggestionId ?? null, c.edited === undefined || c.edited === null ? null : c.edited ? 1 : 0,
-    c.externalId ?? null, c.commentUrl ?? null, c.externalId ? 'captured' : null).changes > 0
+    c.externalId ?? null, c.commentUrl ?? null, c.externalId ? c.idSource || 'captured' : null).changes > 0
 }
 function commentsForPosts(db: DB, ids: string[]): Map<string, DiscoveredPost['myComments']> {
   const out = new Map<string, DiscoveredPost['myComments']>()

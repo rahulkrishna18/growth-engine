@@ -102,7 +102,7 @@ module.exports = function commandsFor({ platform, electron }) {
         for (const query of list) {
           const found = platform === 'reddit'
             ? await social.redditSearch(query, product, { sort: filters.sort || 'relevance', time: filters.time || 'week', limit })
-            : await social.xSearch(query, product, { order: filters.order || 'latest', limit });
+            : await social.xSearch(query, product, { order: filters.order || 'latest', time: filters.time || 'all', limit });
           posts.push(...found);
         }
       }
@@ -249,12 +249,15 @@ module.exports = function commandsFor({ platform, electron }) {
         : engagementCollectors.collectReddit(page, list, limit)));
     },
 
-    // Analytics: an older comment of ours (posted before comment IDs were
-    // saved), by its exact text and our account. Only a single match counts.
-    async findComment({ postUrl, text }) {
+    // Analytics: a comment of ours we have no ID for (posted by hand, or before
+    // comment IDs were saved), among our account's comments on the post. Only
+    // a sure match counts.
+    async findComment({ postUrl, text, before, exclude }) {
       if (!postUrl || !String(text || '').trim()) fail('A post link and the comment text are needed.', 'BAD_INPUT');
       await requireSession(platform);
-      return onPage((page) => engagementCollectors.findComment(platform, page, { postUrl, text: String(text) }));
+      return onPage((page) => engagementCollectors.findComment(platform, page, {
+        postUrl, text: String(text), before: Number(before) || null, exclude: Array.isArray(exclude) ? exclude.map(String) : [],
+      }));
     },
 
     // Health check (the POC's feasibility run, for this platform): is the

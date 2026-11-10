@@ -631,10 +631,18 @@ function xPostUrl(value) {
     return /(^|\.)(?:x|twitter)\.com$/i.test(parsed.hostname) && /^\/[^/]+\/status\/\d+/.test(parsed.pathname);
   } catch { return false; }
 }
+// X has no date filter in its search page; its `since:` operator (a UTC date)
+// limits results to posts from that day on. time: day / week / month / all.
+const X_SINCE_DAYS = { day: 1, week: 7, month: 30 };
+function xSince(time, now = Date.now()) {
+  const days = X_SINCE_DAYS[time];
+  return days ? new Date(now - days * 86_400_000).toISOString().slice(0, 10) : '';
+}
 function buildXSearchUrl(query, options = {}) {
   // X uses `f=live` for its Latest tab. Its Top tab is the default search
   // view, so deliberately omit that parameter rather than inventing one.
-  const params = new URLSearchParams({ q: query, src: 'typed_query' });
+  const since = xSince(options.time, options.now);
+  const params = new URLSearchParams({ q: since ? `${query} since:${since}` : query, src: 'typed_query' });
   if ((options.order || 'latest') === 'latest') params.set('f', 'live');
   return `https://x.com/search?${params.toString()}`;
 }

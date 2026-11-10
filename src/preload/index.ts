@@ -38,7 +38,7 @@ const api: JsdApi = {
   posts: {
     query: (q) => call(IPC.postsQuery, q),
     setStatus: (id, status) => call(IPC.postsSetStatus, id, status),
-    markReplied: (id, text, suggestionId) => call(IPC.postsMarkReplied, id, text, suggestionId),
+    markReplied: (id, text, suggestionId, commentLink) => call(IPC.postsMarkReplied, id, text, suggestionId, commentLink),
     saveFound: (projectId, post) => call(IPC.postsSaveFound, projectId, post),
     discover: (projectId, platforms) => call(IPC.discoveryRun, projectId, platforms),
   },
@@ -57,7 +57,8 @@ const api: JsdApi = {
     regenerate: (postId, options) => call(IPC.aiRegenerate, postId, options),
     versions: (postId) => call(IPC.aiVersions, postId),
     draftPost: (request) => call(IPC.aiDraftPost, request),
-    setupProject: (url) => call(IPC.aiSetupProject, url),
+    setupProject: (url, documentIds) => call(IPC.aiSetupProject, url, documentIds),
+    pickDocuments: () => call(IPC.aiPickDocuments),
     cancelSetupProject: () => call(IPC.aiCancelSetupProject),
   },
   reports: {

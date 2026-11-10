@@ -9,7 +9,7 @@ import {
   ANGLES, ANGLE_LABEL, PLATFORM_LABEL, type Angle, type DiscoveredPost, type Platform, type PromotionRequest, type ReplySuggestion,
 } from '@shared/types'
 import { useStore } from '../lib/store'
-import { Badge, Button, Select, Textarea, cx } from './ui'
+import { Badge, Button, Input, Select, Textarea, cx } from './ui'
 
 // Comment limits from browser.js (commentLengthLimit); X: its own 280 characters.
 const COMMENT_LIMIT: Record<Platform, number> = { linkedin: 3000, reddit: 10000, x: 280 }
@@ -56,6 +56,7 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
   const [text, setText] = useState(freshAi?.comment || '')
   const [busy, setBusy] = useState<'' | 'suggest' | 'regenerate' | 'mark'>('')
   const [copied, setCopied] = useState('')   // the text copied and opened, until marked replied or not
+  const [commentLink, setCommentLink] = useState('')   // optional: the posted comment's own link
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
   const [whyPostOpen, setWhyPostOpen] = useState(false)
@@ -104,9 +105,9 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
   }
   const markReplied = async () => {
     setBusy('mark'); setResult(null)
-    const r = await window.jsd.posts.markReplied(post.id, copied, shown?.id)
+    const r = await window.jsd.posts.markReplied(post.id, copied, shown?.id, commentLink.trim() || undefined)
     setBusy('')
-    if (r.ok) { setResult({ tone: 'ok', text: 'Marked as replied.' }); setText(''); setCopied(''); setComposing(false) }
+    if (r.ok) { setResult({ tone: 'ok', text: 'Marked as replied.' }); setText(''); setCopied(''); setCommentLink(''); setComposing(false) }
     else setResult({ tone: 'bad', text: r.error })
   }
 
@@ -184,7 +185,8 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
         <div className="mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-[12.5px] text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950 dark:text-indigo-200" data-copied>
           <span className="min-w-0 flex-1">Copied. Paste it on {PLATFORM_LABEL[post.platform]} and post it there. Posted it?</span>
           <Button icon={<Check className="size-4" />} busy={busy === 'mark'} disabled={!!busy} onClick={markReplied} data-mark-replied>Mark as replied</Button>
-          <Button variant="ghost" disabled={!!busy} onClick={() => setCopied('')} data-not-posted>Not posted</Button>
+          <Button variant="ghost" disabled={!!busy} onClick={() => { setCopied(''); setCommentLink('') }} data-not-posted>Not posted</Button>
+          <Input value={commentLink} onChange={(e) => setCommentLink(e.target.value)} disabled={!!busy} placeholder={`Link to your comment (optional): tracks it exactly, even if you edit it on ${PLATFORM_LABEL[post.platform]}`} className="basis-full" data-comment-link />
         </div>
       )}
 

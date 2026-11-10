@@ -3,7 +3,7 @@
 // Input cleaning follows the Growth Engine's server/social/config.js.
 import { randomUUID } from 'node:crypto'
 import { EventEmitter } from 'node:events'
-import { MAX_POSTS_PER_PHRASE, MAX_SEARCH_PHRASES, PLATFORMS, type MatchingMode, type Platform, type PlatformFilters, type Project, type ProjectInput, type ProjectPlatform, type PublicUser, type Result } from '@shared/types'
+import { MAX_POSTS_PER_PHRASE, MAX_SEARCH_PHRASES, NEW_PROJECT_FILTERS, PLATFORMS, type MatchingMode, type Platform, type PlatformFilters, type Project, type ProjectInput, type ProjectPlatform, type PublicUser, type Result } from '@shared/types'
 import { searchSetupError } from '@shared/project-rules'
 import { db } from '../db'
 import { logActivity } from '../db/repos/activity'
@@ -39,8 +39,17 @@ const limitOf = (v: unknown): number | undefined => { const n = Math.round(Numbe
 export function cleanFilters(platform: Platform, f: PlatformFilters = {}): PlatformFilters {
   if (platform === 'reddit') return strip({ sort: pick(f.sort, ['relevance', 'new', 'hot', 'top', 'comments'] as const, 'relevance'), time: pick(f.time, ['hour', 'day', 'week', 'month', 'year', 'all'] as const, 'week'), limit: limitOf(f.limit) ?? MAX_POSTS_PER_PHRASE })
   if (platform === 'linkedin') return strip({ datePosted: pick(f.datePosted, ['', 'past-24h', 'past-week', 'past-month'] as const, '') })
-  return strip({ order: pick(f.order, ['latest', 'top'] as const, 'latest'), limit: limitOf(f.limit) ?? MAX_POSTS_PER_PHRASE })
+  return strip({ order: pick(f.order, ['latest', 'top'] as const, 'latest'), time: pick(f.time, ['day', 'week', 'month', 'all'] as const), limit: limitOf(f.limit) ?? MAX_POSTS_PER_PHRASE })
 }
+// A new project: the last 7 days on every platform, unless a period was chosen.
+const withNewDefaults = (input: Partial<ProjectInput>): Partial<ProjectInput> => ({
+  ...input,
+  platforms: Object.fromEntries(PLATFORMS.map((p) => {
+    const given = (input.platforms && input.platforms[p]) || emptyPlatform(p)
+    return [p, { ...given, filters: { ...NEW_PROJECT_FILTERS[p], ...stripEmpty(given.filters) } }]
+  })) as ProjectInput['platforms'],
+})
+const stripEmpty = (f: PlatformFilters | undefined): PlatformFilters => Object.fromEntries(Object.entries(f || {}).filter(([, v]) => v !== undefined && v !== null)) as PlatformFilters
 const strip = (o: PlatformFilters): PlatformFilters => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined)) as PlatformFilters
 
 export function cleanProjectInput(input: Partial<ProjectInput>): Result<ProjectInput> {
@@ -94,7 +103,7 @@ export function listProjects(user: PublicUser): Project[] {
 
 // ---- changes ----
 export function createProject(user: PublicUser, input: Partial<ProjectInput>): Result<Project> {
-  const clean = cleanProjectInput(input)
+  const clean = cleanProjectInput(withNewDefaults(input))
   if (!clean.ok) return clean
   const missing = searchSetupError(clean.value.platforms)
   if (missing) return { ok: false, error: missing, code: 'NO_SEARCH_PHRASES' }

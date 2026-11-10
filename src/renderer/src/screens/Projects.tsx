@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, FolderKanban, Globe, Inbox as InboxIcon, Pencil, Plus, Sparkles, Trash2 } from 'lucide-react'
-import { MAX_POSTS_PER_PHRASE, MAX_SEARCH_PHRASES, PLATFORMS, PLATFORM_LABEL, type Platform, type Project, type ProjectInput, type ProjectPlatform, type ProjectSetupProgress, type ProjectSetupResult } from '@shared/types'
+import { ArrowLeft, FileText, FolderKanban, Globe, Inbox as InboxIcon, Paperclip, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react'
+import { MAX_POSTS_PER_PHRASE, MAX_SEARCH_PHRASES, NEW_PROJECT_FILTERS, PLATFORMS, PLATFORM_LABEL, type PickedDocument, type Platform, type Project, type ProjectInput, type ProjectPlatform, type ProjectSetupProgress, type ProjectSetupResult } from '@shared/types'
 import { searchSetupError } from '@shared/project-rules'
 import { Badge, Button, Card, EmptyState, Field, Input, Notice, PageHeader, PlatformMark, Segmented, Select, Textarea, cx } from '../components/ui'
 import { timeAgo } from '../lib/format'
@@ -55,7 +55,7 @@ export function Projects({ onOpenInbox }: { onOpenInbox(): void }) {
 }
 
 // A platform is turned on by its first search phrase (see setPhrase).
-const blankPlatform = (platform: Platform): ProjectPlatform => ({ platform, enabled: false, searchQueries: [], requiredKeywordGroups: [], excludeKeywords: [], filters: {} })
+const blankPlatform = (platform: Platform): ProjectPlatform => ({ platform, enabled: false, searchQueries: [], requiredKeywordGroups: [], excludeKeywords: [], filters: { ...NEW_PROJECT_FILTERS[platform] } })
 const toInput = (p: Project | null): ProjectInput => p
   ? { name: p.name, description: p.description, context: p.context, brandRules: p.brandRules, matchingMode: p.matchingMode, requiredKeywordGroups: p.requiredKeywordGroups, excludeKeywords: p.excludeKeywords, autoGenerate: p.autoGenerate, platforms: p.platforms }
   : { name: '', description: '', context: '', brandRules: '', matchingMode: 'high_recall', requiredKeywordGroups: [], excludeKeywords: [], autoGenerate: false, platforms: { linkedin: blankPlatform('linkedin'), reddit: blankPlatform('reddit'), x: blankPlatform('x') } }
@@ -71,15 +71,18 @@ const listToText = (l: string[]): string => l.join('\n')
 const textToList = (t: string): string[] => t.split(/[\n,]/).map((s) => s.trim()).filter(Boolean)
 
 function ProjectEditor({ project, onDone }: { project: Project | null; onDone(): void }) {
-  const { setCurrentProject } = useStore()
+  const { setCurrentProject, ai } = useStore()
   const initial = toInput(project)
   const [form, setForm] = useState<ProjectInput>(initial)
   const [groupTexts, setGroupTexts] = useState(groupsToTexts(initial.requiredKeywordGroups))
   const [excludeText, setExcludeText] = useState(listToText(initial.excludeKeywords))
   const [phrases, setPhrases] = useState<Record<Platform, string[]>>(phrasesOf(initial.platforms))
   const [tab, setTab] = useState<Platform>('reddit')
-  // New projects: filled in by hand, or by AI from the product's website and then reviewed here.
-  const [mode, setMode] = useState<'manual' | 'website'>('manual')
+  // New projects: by AI from the product's website (the default) or its documents
+  // (one or the other, so two products are never mixed), or by hand; then
+  // reviewed here. Without AI set up, by hand.
+  const [mode, setMode] = useState<'manual' | 'website' | 'documents'>(ai?.configured === false ? 'manual' : 'website')
+  const [sources, setSources] = useState<SetupSources>({ url: '', docs: [] })   // kept for "Read again"
   const [setup, setSetup] = useState<ProjectSetupResult | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -110,7 +113,7 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
   const pf = form.platforms[tab]
   const entered = !!(form.name.trim() || form.description.trim() || form.context.trim() || form.brandRules.trim() || groupTexts.some((g) => g.trim()) || excludeText.trim() || PLATFORMS.some((p) => phrases[p].some((q) => q.trim())))
   const applySetup = async (r: ProjectSetupResult) => {
-    if (entered && !setup && !await window.jsd.system.confirm('Replace what you entered with the AI setup?', 'The fields are filled in from the website. You can still edit everything before saving.')) return
+    if (entered && !setup && !await window.jsd.system.confirm('Replace what you entered with the AI setup?', 'The fields are filled in by AI. You can still edit everything before saving.')) return
     const input = r.input
     setForm(input)
     setGroupTexts(groupsToTexts(input.requiredKeywordGroups))
@@ -142,22 +145,24 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <h2 className="text-[14px] font-semibold">How to set it up</h2>
-                <p className="text-[12.5px] text-zinc-500">Fill in every field yourself, or let AI read the product's website and fill them in for you to review.</p>
+                <p className="text-[12.5px] text-zinc-500">Let AI read the product's website or its documents and fill in every field for you to review, or fill them in yourself.</p>
               </div>
               <div data-setup-mode>
                 <Segmented value={mode} onChange={setMode} options={[
+                  { value: 'website', label: <><Globe className="size-3.5" />AI from website</> },
+                  { value: 'documents', label: <><FileText className="size-3.5" />AI from documents</> },
                   { value: 'manual', label: <><Pencil className="size-3.5" />Manual setup</> },
-                  { value: 'website', label: <><Sparkles className="size-3.5" />AI setup from website</> },
                 ]} />
               </div>
             </div>
-            {mode === 'website' && !setup && <WebsiteSetup onResult={applySetup} />}
+            {mode !== 'manual' && !setup && <WebsiteSetup key={mode} source={mode} sources={sources} onSources={setSources} onResult={applySetup} />}
             {setup && (
               <div className="mt-4" data-setup-summary>
-                <Notice tone="warn" actions={<Button variant="ghost" onClick={() => { setSetup(null); setMode('website') }} data-setup-again>Read again</Button>}>
-                  <p>Filled in from <b>{hostOf(setup.url)}</b> ({setup.pages.length} {setup.pages.length === 1 ? 'page' : 'pages'} read). Check every field before you create the project: replies will claim only what Context says.</p>
+                <Notice tone="warn" actions={<Button variant="ghost" onClick={() => { setMode(setup.url ? 'website' : 'documents'); setSetup(null) }} data-setup-again>Read again</Button>}>
+                  <p>Filled in from {sourcesOf(setup)}. Check every field before you create the project: replies will claim only what Context says.</p>
+                  {setup.documents.some((d) => d.truncated) && <p className="mt-1" data-setup-truncated>Only the start of {setup.documents.filter((d) => d.truncated).map((d) => d.name).join(', ')} was read: it is longer than AI setup takes in one go. Add anything important from later on to Context yourself.</p>}
                   {setup.gaps.length > 0 && <>
-                    <p className="mt-2 font-medium">The website did not make clear:</p>
+                    <p className="mt-2 font-medium">{setup.url ? 'The website did not make clear:' : 'The documents did not make clear:'}</p>
                     <ul className="mt-1 list-disc pl-5" data-setup-gaps>{setup.gaps.map((g) => <li key={g}>{g}</li>)}</ul>
                   </>}
                 </Notice>
@@ -245,7 +250,11 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
               </>}
               {tab === 'linkedin' && <Field label="Date posted"><Select value={pf.filters.datePosted || ''} onChange={(e) => setFilter(tab, 'datePosted', e.target.value)}>
                 <option value="">any time</option><option value="past-24h">past 24 hours</option><option value="past-week">past week</option><option value="past-month">past month</option></Select></Field>}
-              {tab === 'x' && <Field label="Order"><Select value={pf.filters.order || 'latest'} onChange={(e) => setFilter(tab, 'order', e.target.value)}><option value="latest">latest</option><option value="top">top</option></Select></Field>}
+              {tab === 'x' && <>
+                <Field label="Order"><Select value={pf.filters.order || 'latest'} onChange={(e) => setFilter(tab, 'order', e.target.value)}><option value="latest">latest</option><option value="top">top</option></Select></Field>
+                <Field label="Date posted"><Select value={pf.filters.time || 'all'} onChange={(e) => setFilter(tab, 'time', e.target.value)} data-field="time-x">
+                  <option value="all">any time</option><option value="day">past 24 hours</option><option value="week">past week</option><option value="month">past month</option></Select></Field>
+              </>}
               {tab !== 'linkedin' && <Field label="Posts per phrase" hint={`up to ${MAX_POSTS_PER_PHRASE}`}><Input type="number" min={1} max={MAX_POSTS_PER_PHRASE} value={Math.min(MAX_POSTS_PER_PHRASE, pf.filters.limit ?? MAX_POSTS_PER_PHRASE)} onChange={(e) => setFilter(tab, 'limit', Math.min(MAX_POSTS_PER_PHRASE, Math.max(1, Number(e.target.value) || MAX_POSTS_PER_PHRASE)))} data-field={`limit-${tab}`} /></Field>}
             </div>
           </div>
@@ -265,16 +274,29 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
 }
 
 const hostOf = (url: string): string => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return url } }
+const plural = (n: number, one: string, many: string): string => `${n} ${n === 1 ? one : many}`
+// "acme.com (4 pages read)" or "2 documents (Brochure.pdf, Pricing.docx)"
+function sourcesOf(setup: ProjectSetupResult): ReactNode {
+  return setup.url
+    ? <><b>{hostOf(setup.url)}</b> ({plural(setup.pages.length, 'page', 'pages')} read)</>
+    : <>{plural(setup.documents.length, 'document', 'documents')} (<b>{setup.documents.map((d) => d.name).join(', ')}</b>)</>
+}
+const sizeOf = (bytes: number): string => (bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1)} MB`)
+const MAX_DOCS = 5
 
 function AiNote({ children }: { children: ReactNode }) {
   return <p className="mb-3 flex gap-1.5 rounded-md bg-indigo-50 px-2.5 py-1.5 text-[12px] text-indigo-800 dark:bg-indigo-500/10 dark:text-indigo-300" data-ai-note><Sparkles className="mt-0.5 size-3.5 shrink-0" /><span>{children}</span></p>
 }
 
-// The website step of AI setup: the address, progress while the site is read
-// and analysed (stopped when the person leaves), and what went wrong.
-function WebsiteSetup({ onResult }: { onResult(r: ProjectSetupResult): void }) {
+// The source step of AI setup: the website address, or product documents (one
+// or the other); progress while it is read and analysed (stopped when the
+// person leaves), and what went wrong. Both kept by the editor for "Read again".
+interface SetupSources { url: string; docs: PickedDocument[] }
+function WebsiteSetup({ source, sources, onSources, onResult }: { source: 'website' | 'documents'; sources: SetupSources; onSources(s: SetupSources): void; onResult(r: ProjectSetupResult): void }) {
   const { ai } = useStore()
-  const [url, setUrl] = useState('')
+  const { url, docs } = sources
+  const setUrl = (u: string): void => onSources({ ...sources, url: u })
+  const setDocs = (next: PickedDocument[]): void => onSources({ ...sources, docs: next })
   const [busy, setBusy] = useState(false)
   const [progress, setProgress] = useState<ProjectSetupProgress | null>(null)
   const [error, setError] = useState('')
@@ -282,29 +304,62 @@ function WebsiteSetup({ onResult }: { onResult(r: ProjectSetupResult): void }) {
   useEffect(() => window.jsd.on('projectSetup', setProgress), [])
   useEffect(() => () => { if (running.current) void window.jsd.ai.cancelSetupProject() }, [])
   const noAi = ai !== null && !ai.configured
+  const usable = docs.filter((d) => !d.error)
+  const ready = source === 'website' ? !!url.trim() : usable.length > 0 && !docs.some((d) => d.error)
+  const addDocs = async () => {
+    const more = await window.jsd.ai.pickDocuments()
+    if (!more.length) return
+    const names = new Set(docs.map((x) => x.name))
+    const next = [...docs, ...more.filter((m) => !names.has(m.name))]
+    setError(next.length > MAX_DOCS ? `Add at most ${MAX_DOCS} documents.` : '')
+    setDocs(next.slice(0, MAX_DOCS))
+  }
   const run = async () => {
-    if (!url.trim() || busy || noAi) return
+    if (!ready || busy || noAi) return
     setBusy(true); setError(''); running.current = true
-    const r = await window.jsd.ai.setupProject(url.trim())
+    const r = source === 'website' ? await window.jsd.ai.setupProject(url.trim()) : await window.jsd.ai.setupProject('', usable.map((d) => d.id))
     running.current = false; setBusy(false)
     if (!r.ok) { if (r.code !== 'CANCELLED') setError(r.error); return }
     onResult(r.value)
   }
-  const status = !progress ? 'Opening the website…'
-    : progress.stage === 'reading' ? `Reading the website… ${progress.pages} ${progress.pages === 1 ? 'page' : 'pages'} so far`
-      : `Writing the project setup from ${progress.pages} ${progress.pages === 1 ? 'page' : 'pages'}…`
+  const status = !progress ? (source === 'website' ? 'Opening the website…' : 'Reading the documents…')
+    : progress.stage === 'reading' ? `Reading the website… ${plural(progress.pages, 'page', 'pages')} so far`
+      : progress.stage === 'documents' ? `Reading ${plural(progress.documents || 0, 'document', 'documents')}…`
+        : `Writing the project setup from ${progress.documents ? plural(progress.documents, 'document', 'documents') : plural(progress.pages, 'page', 'pages')}…`
   return (
     <div className="mt-4 grid gap-3" data-website-setup>
-      <p className="text-[12.5px] text-zinc-500">AI reads the home page and up to 7 pages it links to (features, pricing, about and similar), then fills in the description, context, brand rules, keywords and search phrases. Nothing is saved until you review it and create the project. Uses AI credit for one request.</p>
+      {source === 'website'
+        ? <p className="text-[12.5px] text-zinc-500">AI reads the home page and up to 7 pages it links to (features, pricing, about and similar), then fills in the description, context, brand rules, keywords and search phrases. Nothing is saved until you review it and create the project. Uses AI credit for one request.</p>
+        : <p className="text-[12.5px] text-zinc-500">AI reads the product's documents (such as a brochure, product sheet or deck exported as PDF), then fills in the description, context, brand rules, keywords and search phrases. Add documents about this one product only. Only their text is read, for this setup; the files are not kept. Nothing is saved until you review it and create the project. Uses AI credit for one request.</p>}
       {noAi && <Notice tone="warn">AI is not set up yet. An administrator can add the API key in Settings → AI. Manual setup works without it.</Notice>}
-      <div className="flex flex-wrap items-end gap-2">
-        <Field label="Product website" className="min-w-[260px] flex-1">
-          <Input type="url" value={url} onChange={(e) => { setUrl(e.target.value); setError('') }} onKeyDown={(e) => { if (e.key === 'Enter') void run() }}
-            placeholder="https://example.com" disabled={busy} autoFocus data-setup-url />
+      {source === 'website' ? (
+        <div className="flex flex-wrap items-end gap-2">
+          <Field label="Product website" className="min-w-[260px] flex-1">
+            <Input type="url" value={url} onChange={(e) => { setUrl(e.target.value); setError('') }} onKeyDown={(e) => { if (e.key === 'Enter') void run() }}
+              placeholder="https://example.com" disabled={busy} autoFocus data-setup-url />
+          </Field>
+          <Button icon={<Globe className="size-4" />} busy={busy} disabled={!ready || noAi} onClick={run} data-setup-run>Analyse website</Button>
+          {busy && <Button variant="ghost" onClick={() => void window.jsd.ai.cancelSetupProject()} data-setup-cancel>Stop</Button>}
+        </div>
+      ) : <>
+        <Field label="Product documents" hint={`PDF, DOCX, TXT or MD · up to ${MAX_DOCS} files, 20 MB each`}>
+          <div className="grid gap-2" data-setup-docs>
+            {docs.map((d) => (
+              <div key={d.id} className="flex items-center gap-2 rounded-lg border border-zinc-200 px-3 py-2 text-[13px] dark:border-zinc-800" data-setup-doc={d.name}>
+                <FileText className="size-4 shrink-0 text-zinc-400" />
+                <span className="min-w-0 flex-1 truncate">{d.name}</span>
+                {d.error ? <span className="text-[12px] text-red-600 dark:text-red-400" data-setup-doc-error>{d.error}</span> : <span className="text-[12px] text-zinc-400">{sizeOf(d.size)}</span>}
+                <button type="button" disabled={busy} onClick={() => { setDocs(docs.filter((y) => y.id !== d.id)); setError('') }} className="rounded p-1 text-zinc-400 hover:text-zinc-700 disabled:opacity-50 dark:hover:text-zinc-200" title="Remove" aria-label={`Remove ${d.name}`} data-setup-doc-remove><X className="size-4" /></button>
+              </div>
+            ))}
+            <div><Button variant="secondary" icon={<Paperclip className="size-4" />} disabled={busy || docs.length >= MAX_DOCS} onClick={addDocs} data-setup-add-docs>Add documents</Button></div>
+          </div>
         </Field>
-        <Button icon={<Globe className="size-4" />} busy={busy} disabled={!url.trim() || noAi} onClick={run} data-setup-run>Analyse website</Button>
-        {busy && <Button variant="ghost" onClick={() => void window.jsd.ai.cancelSetupProject()} data-setup-cancel>Stop</Button>}
-      </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button icon={<FileText className="size-4" />} busy={busy} disabled={!ready || noAi} onClick={run} data-setup-run>Analyse documents</Button>
+          {busy && <Button variant="ghost" onClick={() => void window.jsd.ai.cancelSetupProject()} data-setup-cancel>Stop</Button>}
+        </div>
+      </>}
       {busy && <p className="text-[12.5px] text-zinc-500" data-setup-progress>{status} This usually takes under a minute.</p>}
       {error && <Notice tone="bad"><span data-setup-error>{error}</span></Notice>}
     </div>

@@ -107,6 +107,25 @@ describe('projects', () => {
     expect(createProject(ann, base).ok).toBe(true)
   })
 
+  it('a new project searches the last 7 days on every platform, unless another period was chosen; editing keeps what was saved', () => {
+    const ann = user('ann', 'member')
+    const created = createProject(ann, input({ platforms: undefined, name: 'Defaults' }))
+    expect(created.ok).toBe(false)                                         // nothing to search
+    const p = createProject(ann, input())
+    if (!p.ok) throw new Error(p.error)
+    // reddit chose "month", x only an order, linkedin nothing.
+    expect(p.value.platforms.reddit.filters).toMatchObject({ time: 'month' })
+    expect(p.value.platforms.x.filters).toMatchObject({ order: 'top', time: 'week' })
+    expect(p.value.platforms.linkedin.filters).toEqual({ datePosted: 'past-week' })
+    const anyTime = createProject(ann, input({ name: 'Any time', platforms: { ...input().platforms!, linkedin: { ...input().platforms!.linkedin, filters: { datePosted: '' } }, x: { ...input().platforms!.x, filters: { time: 'all' } } } }))
+    if (!anyTime.ok) throw new Error(anyTime.error)
+    expect([anyTime.value.platforms.linkedin.filters.datePosted, anyTime.value.platforms.x.filters.time]).toEqual(['', 'all'])
+    // A project saved before (no X period) is not given one when edited.
+    const old = updateProject(ann, p.value.id, { ...p.value, platforms: { ...p.value.platforms, x: { ...p.value.platforms.x, filters: { order: 'latest' } } } })
+    if (!old.ok) throw new Error(old.error)
+    expect(old.value.platforms.x.filters.time).toBeUndefined()
+  })
+
   it('keeps at most 5 search phrases per platform and 20 posts per phrase', () => {
     const base = input()
     const platforms = base.platforms!

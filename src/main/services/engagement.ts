@@ -13,7 +13,7 @@ import { PLATFORMS, PLATFORM_LABEL, type AnalyticsCheckState, type AnalyticsDayE
 import { startOfDay } from '@shared/report-labels'
 import { db } from '../db'
 import {
-  analyticsUsage, getTarget, markDueNow, pick, planDay, recordCheck, setCommentIdentity, syncTargets, type CheckResult, type DayPlan, type TargetRow,
+  analyticsUsage, getTarget, markDueNow, otherCommentIds, pick, planDay, recordCheck, setCommentIdentity, syncTargets, type CheckResult, type DayPlan, type TargetRow,
 } from '../db/repos/engagement'
 import { getSetting, setSetting } from '../db/repos/settings'
 import { logActivity } from '../db/repos/activity'
@@ -66,15 +66,19 @@ function ready(platform: Platform): boolean {
   return !!a && a.state === 'connected' && !a.signingIn
 }
 
-// One older comment: its ID for a single sure match, otherwise untrackable.
+// A comment without an ID (posted by hand, or before IDs were saved): its ID
+// for a sure match (also when its text was edited on the site), otherwise untrackable.
 const FIND_COST = 3
-async function findOne(platform: Platform, need: { targetId: string; postUrl: string; text: string }, userId?: string): Promise<number> {
-  const r = await jobQueue().enqueue<{ found: number; id?: string; url?: string; reason?: string; used?: number }>({
-    kind: 'findComment', platform, background: true, label: `Find our comment · ${PLATFORM_LABEL[platform]}`, args: { postUrl: need.postUrl, text: need.text, limit: FIND_COST }, ...(userId ? { userId } : {}),
+async function findOne(platform: Platform, need: DayPlan['find'][number], userId?: string): Promise<number> {
+  const t = getTarget(db(), need.targetId)
+  const exclude = t ? otherCommentIds(db(), t.ref_id) : []
+  const r = await jobQueue().enqueue<{ found: number; id?: string; url?: string; text?: string; how?: string; reason?: string; used?: number }>({
+    kind: 'findComment', platform, background: true, label: `Find our comment · ${PLATFORM_LABEL[platform]}`,
+    args: { postUrl: need.postUrl, text: need.text, before: need.before, exclude, limit: FIND_COST }, ...(userId ? { userId } : {}),
   })
   if (!r.ok) return FIND_COST
-  setCommentIdentity(db(), need.targetId, r.value.found === 1 ? { id: r.value.id, url: r.value.url } : { reason: r.value.reason })
-  log(`[analytics] ${PLATFORM_LABEL[platform]} older comment: ${r.value.found === 1 ? `found ${r.value.id}` : `untrackable (${r.value.reason})`}`)
+  setCommentIdentity(db(), need.targetId, r.value.found === 1 ? { id: r.value.id, url: r.value.url, text: r.value.text } : { reason: r.value.reason })
+  log(`[analytics] ${PLATFORM_LABEL[platform]} comment without an ID: ${r.value.found === 1 ? `found ${r.value.id} (${r.value.how || 'exact'})` : `untrackable (${r.value.reason})`}`)
   analyticsEvents.emit('changed')
   return r.value.used ?? FIND_COST
 }
