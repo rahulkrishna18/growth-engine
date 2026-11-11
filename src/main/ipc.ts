@@ -15,6 +15,7 @@ import { listUsers as listUserRows } from './db/repos/users'
 import { accounts } from './services/accounts'
 import { commentFromLink } from './services/comment-link'
 import { pickDocuments } from './services/documents'
+import { addPastedSamples, learnStyle, removeStyle, snoozeStyleRefresh, styleView, updateStyle } from './services/style'
 import { getTheme, setTheme } from './services/appearance'
 import { AuthError, authState, changeOwnPassword, currentUser, onAuthChange, requireAdmin, requireUser, setupAdmin, signIn, signOut, signUp } from './services/auth'
 import { locateChrome } from './services/chrome'
@@ -197,6 +198,14 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   })
   handle(IPC.dashboardGet, (u, projectId: string | null) => buildDashboard(db(), u, projectId ? String(projectId) : null))
   // ---- analytics (members: their own; administrators: everyone's) ----
+  // ---- writing style (T07) ----
+  handle(IPC.styleGet, (_u, platform: Platform) => (isPlatform(platform) ? styleView(platform) : null))
+  handle(IPC.styleLearn, (u, platform: Platform, fromPlatform?: boolean) => learnStyle(u, platform, { fromPlatform: !!fromPlatform }))
+  handle(IPC.styleAddSamples, (u, platform: Platform, text: string) => addPastedSamples(u, platform, String(text ?? '')))
+  handle(IPC.styleUpdate, (u, platform: Platform, patch: { enabled?: boolean; keepHouseStyle?: boolean; description?: string }) => updateStyle(u, platform, patch || {}))
+  handle(IPC.styleRemove, (u, platform: Platform) => removeStyle(u, platform))
+  handle(IPC.styleSnooze, (_u, platform: Platform) => snoozeStyleRefresh(platform))
+
   handle(IPC.analyticsGet, (u, query: AnalyticsQuery) => buildAnalytics(db(), u, query || {}, limitsStatus()))
   handle(IPC.analyticsItem, (u, id: string) => analyticsItem(db(), u, String(id)))
   handle(IPC.analyticsRefresh, (u, id: string) => refreshTarget(u, String(id)))

@@ -152,9 +152,9 @@ export function recordCheck(db: DB, targetId: string, r: CheckResult, now = Date
 }
 
 // Page checks (LinkedIn, X) or API requests (Reddit) used since `since`, from
-// the job history. A failed job counts its whole allowance.
+// the job history (analytics, and reading our history for the writing style). A failed job counts its whole allowance.
 export function analyticsUsage(db: DB, platform: Platform, since: number): number {
-  const rows = db.prepare(`SELECT status, args, result FROM jobs WHERE platform = ? AND kind IN ('engagement', 'findComment') AND created_at >= ? AND status IN ('running', 'succeeded', 'failed')`).all(platform, since) as { status: string; args: string; result: string | null }[]
+  const rows = db.prepare(`SELECT status, args, result FROM jobs WHERE platform = ? AND kind IN ('engagement', 'findComment', 'readHistory') AND created_at >= ? AND status IN ('running', 'succeeded', 'failed')`).all(platform, since) as { status: string; args: string; result: string | null }[]
   return rows.reduce((n, r) => {
     const used = fromJson<{ used?: number }>(r.result, {}).used
     return n + (typeof used === 'number' ? used : Number(fromJson<{ limit?: number }>(r.args, {}).limit) || 1)

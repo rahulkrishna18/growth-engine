@@ -3,6 +3,7 @@ import { ExternalLink, Globe, Send } from 'lucide-react'
 import { PLATFORMS, PLATFORM_LABEL, type Platform, type WriteLimitState } from '@shared/types'
 import { AiDraftPanel } from '../components/AiDraftPanel'
 import { RedditPostCard } from '../components/RedditPostCard'
+import { StyleRefreshReminder } from '../components/StyleRefreshReminder'
 import { Badge, Button, Card, Field, Input, Notice, PageHeader, PlatformMark, Segmented, Select, Textarea } from '../components/ui'
 import { outcomeError } from '../lib/format'
 import { blockedText, leftText, limitOf } from '../lib/limits'
@@ -19,6 +20,7 @@ export function Compose() {
   return (
     <div>
       <PageHeader title="Compose" subtitle="Publish from your accounts. LinkedIn and X are published by the app; Reddit posts by you, in Chrome." />
+      <StyleRefreshReminder platforms={[platform]} />
       <div className="mb-5 flex items-center justify-between">
         <Segmented value={platform} onChange={setPlatform}
           options={PLATFORMS.map((p) => ({ value: p, label: <><PlatformMark platform={p} size="sm" />{PLATFORM_LABEL[p]}</> }))} />

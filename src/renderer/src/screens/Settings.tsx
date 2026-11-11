@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { FolderOpen, KeyRound, PlugZap, Sparkles, Stethoscope } from 'lucide-react'
-import { AI_MODELS, PLATFORMS, PLATFORM_LABEL, type AiUsageWindow, type AnalyticsSettings, type Platform, type SystemInfo } from '@shared/types'
+import { FolderOpen, KeyRound, PenLine, PlugZap, RefreshCw, Sparkles, Stethoscope, Trash2 } from 'lucide-react'
+import { AI_MODELS, PLATFORMS, PLATFORM_LABEL, STYLE_MIN_SAMPLES, STYLE_READ_PER_KIND, STYLE_REFRESH_DAYS, type AiUsageWindow, type AnalyticsSettings, type Platform, type StyleProfileView, type SystemInfo } from '@shared/types'
 import { ThemeSegmented } from '../components/ThemeControl'
-import { Badge, Button, Card, Input, Notice, PageHeader, PlatformMark, Select, cx } from '../components/ui'
+import { Badge, Button, Card, Input, Notice, PageHeader, PlatformMark, Segmented, Select, Textarea, cx } from '../components/ui'
 import { useStore } from '../lib/store'
 import { keyStore, systemName } from '../lib/platform'
+import { readMessage } from '@shared/style-messages'
 
 interface Health { savedLoginCookie: boolean; session: string; search?: string; withFullText?: number; seconds: number }
 interface Diagnosis { outcome: string; httpStatus?: number | null; finalUrl?: string; error?: string }
@@ -37,9 +38,10 @@ export function Settings() {
   return (
     // One minmax(0, 1fr) column: a long log line scrolls inside its box instead of widening the page.
     <div className="grid grid-cols-1 gap-5">
-      <PageHeader title="Settings" subtitle="Your account, AI, appearance, app information, health checks and logs." />
+      <PageHeader title="Settings" subtitle="Your account, AI, your writing style, appearance, app information, health checks and logs." />
       <AccountCard />
       <AiCard />
+      <StyleCard />
       <AnalyticsCard isAdmin={isAdmin} />
       <Card className="flex items-center justify-between gap-4">
         <div>
@@ -231,6 +233,87 @@ function AiCard() {
           {message && <div data-ai-message><Notice tone={message.tone}>{message.text}</Notice></div>}
           {ai?.usage && <div className="grid gap-3 sm:grid-cols-2">{usage('Last 24 hours', ai.usage.day)}{usage('Last 30 days', ai.usage.month)}</div>}
           <p className="text-[12px] text-zinc-500">Limits: 100 AI requests per person per hour, 800 for everyone per day. The key never reaches this window: requests are made by the app's main process.</p>
+        </div>
+      )}
+    </Card>
+  )
+}
+
+// Writing style (T07): how you write English on each platform, so AI drafts
+// sound like you. Only the style is learned, never what you wrote; nothing is
+// read from a platform unless you click Learn or Refresh.
+function StyleCard() {
+  const { ai, accounts } = useStore()
+  const [platform, setPlatform] = useState<Platform>('linkedin')
+  const [view, setView] = useState<StyleProfileView | null>(null)
+  const [pasted, setPasted] = useState('')
+  const [description, setDescription] = useState('')
+  const [busy, setBusy] = useState('')
+  const [message, setMessage] = useState<{ tone: 'ok' | 'warn' | 'bad'; text: string } | null>(null)
+  const show = (v: StyleProfileView | null): void => { setView(v); setDescription(v?.description || '') }
+  useEffect(() => { setMessage(null); setPasted(''); window.jsd.style.get(platform).then(show).catch(() => show(null)) }, [platform])
+  const run = async (what: string, call: () => Promise<{ ok: true; value: StyleProfileView } | { ok: false; error: string }>, done: string | ((v: StyleProfileView) => { tone: 'ok' | 'warn'; text: string })): Promise<void> => {
+    setBusy(what); setMessage(null)
+    const r = await call()
+    setBusy('')
+    if (r.ok) { show(r.value); setMessage(typeof done === 'string' ? { tone: 'ok', text: done } : done(r.value)) } else setMessage({ tone: 'bad', text: r.error })
+  }
+  const label = PLATFORM_LABEL[platform]
+  const connected = accounts[platform]?.state === 'connected'
+  const noAi = ai !== null && !ai.configured
+  const when = (at: number | null): string => (at ? new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '')
+  const learnFromPlatform = (): Promise<void> => run('platform', () => window.jsd.style.learn(platform, true), readMessage)
+  const learnHere = (): Promise<void> => run('learn', () => window.jsd.style.learn(platform, false), readMessage)
+  const total = view ? view.available.platform + view.available.pasted : 0
+  return (
+    <Card data-style-card>
+      <div className="mb-1 flex items-center gap-2"><PenLine className="size-4 text-indigo-500" /><h2 className="text-[14px] font-semibold">Your writing style</h2></div>
+      <p className="mb-3 text-[12.5px] text-zinc-500">AI drafts your replies and posts the way you write in English: your grammar, sentence length, vocabulary and word choice. Only your style is learned, never what you wrote: drafts never reuse your sentences, topics or facts, and each draft is checked for copied words. Your texts are sent to the AI service once to describe your style; the samples stay on this Mac. Nothing is read from {label} unless you click Learn or Refresh.</p>
+      <div className="mb-3" data-style-platform><Segmented value={platform} onChange={setPlatform} options={PLATFORMS.map((p) => ({ value: p, label: <><PlatformMark platform={p} size="sm" />{PLATFORM_LABEL[p]}</> }))} /></div>
+      {noAi && <Notice tone="warn">AI is not set up yet, so your style can't be learned. An administrator can add the API key above.</Notice>}
+      {view && (
+        <div className="grid gap-3">
+          {view.refreshSuggested && (
+            <div data-style-refresh><Notice tone="warn" actions={<>
+              <Button variant="secondary" icon={<RefreshCw className="size-4" />} busy={busy === 'platform'} disabled={!!busy || !connected || noAi} onClick={learnFromPlatform} data-style-refresh-now>Refresh</Button>
+              <Button variant="ghost" disabled={!!busy} onClick={() => run('snooze', () => window.jsd.style.snooze(platform), 'We\'ll ask again in a week.')} data-style-not-now>Not now</Button>
+            </>}>Your {label} style was last read from {label} on {when(view.platformReadAt)}, over {STYLE_REFRESH_DAYS} days ago. Refresh it with what you've posted there since? Only the newer posts and comments are read.</Notice></div>
+          )}
+          {view.exists && (
+            <div className="grid gap-3 rounded-lg border border-zinc-200 p-3 dark:border-zinc-800" data-style-profile>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12.5px]">
+                <label className="flex items-center gap-2"><input type="checkbox" checked={view.enabled} disabled={!!busy} onChange={(e) => run('toggle', () => window.jsd.style.update(platform, { enabled: e.target.checked }), e.target.checked ? 'Drafts use your style.' : 'Drafts use the house style.')} data-style-enabled />Use my style in {label} drafts</label>
+                <label className="flex items-center gap-2" title="No emoji, dashes or hashtags, and the other house rules"><input type="checkbox" checked={view.keepHouseStyle} disabled={!!busy} onChange={(e) => run('house', () => window.jsd.style.update(platform, { keepHouseStyle: e.target.checked }), 'Saved.')} data-style-house />Keep the house style rules (no emoji, dashes or hashtags)</label>
+              </div>
+              {view.note && <p className="text-[12.5px] text-amber-700 dark:text-amber-400" data-style-note>{view.note}</p>}
+              {view.measured.length > 0 && (
+                <div><p className="mb-1 text-[12px] font-medium text-zinc-600 dark:text-zinc-400">Measured on this Mac</p>
+                  <ul className="list-disc pl-5 text-[12.5px] text-zinc-600 dark:text-zinc-400" data-style-measured>{view.measured.map((m) => <li key={m}>{m}</li>)}</ul></div>
+              )}
+              {view.describedAt && <>
+                <label className="block"><span className="mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-400">How you write (you can edit this)</span>
+                  <Textarea rows={4} value={description} onChange={(e) => setDescription(e.target.value)} disabled={!!busy} data-style-description /></label>
+                {view.styleWords.length > 0 && <p className="text-[12.5px] text-zinc-600 dark:text-zinc-400" data-style-words>Words you often use: <span className="inline-flex flex-wrap gap-1 align-middle">{view.styleWords.map((w) => <Badge key={w} tone="neutral" icon={false}>{w}</Badge>)}</span></p>}
+                {description !== view.description && <div><Button variant="secondary" busy={busy === 'save'} onClick={() => run('save', () => window.jsd.style.update(platform, { description }), 'Saved.')} data-style-save>Save description</Button></div>}
+              </>}
+              <p className="text-[12px] text-zinc-500" data-style-from>Learned from {view.samples} English {view.samples === 1 ? 'post or comment' : 'posts and comments'}{view.describedAt ? ` on ${when(view.describedAt)}` : ''}{view.platformReadAt ? ` · last read from ${label} on ${when(view.platformReadAt)}` : ''}. Only what you wrote yourself on {label} (or pasted) is used, never replies and posts made in this app. After {STYLE_REFRESH_DAYS} days you're asked whether to refresh it from {label}.</p>
+            </div>
+          )}
+          <div className="grid gap-2">
+            <label className="block"><span className="mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-400">Paste some of your {label} posts or comments (optional; separate them with a blank line)</span>
+              <Textarea rows={3} value={pasted} onChange={(e) => setPasted(e.target.value)} disabled={!!busy} placeholder="Paste a few things you wrote, in your own words…" data-style-paste /></label>
+            <div className="flex flex-wrap items-center gap-2">
+              {pasted.trim() && <Button variant="secondary" busy={busy === 'paste'} disabled={!!busy} onClick={() => run('paste', async () => { const r = await window.jsd.style.addSamples(platform, pasted); if (r.ok) setPasted(''); return r }, 'Added. Click Learn to use them.')} data-style-add>Add these</Button>}
+              {view.canReadPlatform && <Button icon={<Sparkles className="size-4" />} busy={busy === 'platform'} disabled={!!busy || !connected || noAi} title={connected ? undefined : `Connect ${label} on the Accounts page first`} onClick={learnFromPlatform} data-style-learn-platform>{view.platformReadAt ? `Refresh from ${label}` : `Learn from ${label}`}</Button>}
+              <Button variant={view.canReadPlatform ? 'secondary' : 'primary'} icon={<Sparkles className="size-4" />} busy={busy === 'learn'} disabled={!!busy || noAi || total === 0} onClick={learnHere} data-style-learn>{view.exists ? 'Learn again from these' : 'Learn from pasted text'}</Button>
+              {view.exists && <Button variant="ghost" icon={<Trash2 className="size-4" />} disabled={!!busy} onClick={async () => { if (await window.jsd.system.confirm(`Delete your ${label} writing style?`, 'The description and the samples read or pasted for it are deleted. Your posts and comments in the app stay.')) void run('delete', () => window.jsd.style.remove(platform), 'Deleted.') }} data-style-delete>Delete my style</Button>}
+            </div>
+            <p className="text-[12px] text-zinc-500" data-style-available>
+              {`Learn from ${label} reads your own latest ${STYLE_READ_PER_KIND} posts and ${STYLE_READ_PER_KIND} comments there (a few page loads, within the daily limit)${connected ? '' : `; connect ${label} on the Accounts page first`}. `}
+              Ready to learn from: {view.available.platform} read from {label}, {view.available.pasted} pasted. At least {STYLE_MIN_SAMPLES} English ones are needed.
+            </p>
+          </div>
+          {message && <div data-style-message><Notice tone={message.tone}>{message.text}</Notice></div>}
         </div>
       )}
     </Card>

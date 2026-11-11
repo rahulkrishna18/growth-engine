@@ -181,6 +181,68 @@ try {
   const usageText = await win.textContent('[data-ai-settings]')
   record('A12', 'Settings → AI (administrator): status, test, usage', /test mode/.test(source) && /Test mode/.test(tested) && /5\s*requests/.test(usageText), { source: source.slice(0, 60), tested })
 
+  // ---- writing style (T07): learned from pasted text; drafts are checked for copied words ----
+  await win.click('[data-style-platform] [data-option="reddit"]')
+  await win.waitForSelector('[data-style-learn]', { timeout: 10000 })
+  const learnPlatformDisabled = await win.locator('[data-style-learn-platform]').isDisabled()   // Reddit is not connected here
+  const mine = [
+    "Honestly, we've tried this. It didn't scale past a dozen people, so we split the work by customer.",
+    "That said, I'd start smaller. Pick one queue, organise it properly, and see what breaks first.",
+    "Fair point. I don't think tooling is the problem, it's the habit of answering everything at once.",
+    "In my experience agreeing on one source of truth for answers is the bit everyone skips, and the colour coding fades.",
+    "We've had better luck with a short checklist. It's boring, but it works for new people.",
+  ]
+  await win.fill('[data-style-paste]', mine.join('\n\n'))
+  await win.click('[data-style-add]')
+  await win.waitForSelector('[data-style-message]', { timeout: 10000 })
+  const readyText = await win.textContent('[data-style-available]')
+  await win.click('[data-style-learn]')
+  await win.waitForSelector('[data-style-description]', { timeout: 30000 })
+  const styleDesc = await win.inputValue('[data-style-description]')
+  const styleWords = await win.textContent('[data-style-words]')
+  const measured = await win.textContent('[data-style-measured]')
+  const fromText = await win.textContent('[data-style-from]')
+  const usedStyle = withDb((d) => d.prepare("SELECT kind FROM ai_usage WHERE kind = 'style_profile'").all().length)
+  record('A15', 'Writing style: pasted samples learned (one AI request); a description without quotes, style words without names, the measured lines; no platform read offered while not connected',
+    /5 pasted/.test(readyText) && /short, direct sentences/.test(styleDesc) && !/agreeing on one source|tried this|didn't scale/i.test(styleDesc) && /honestly/.test(styleWords) && !/Salesforce/.test(styleWords)
+    && /British spelling/.test(measured) && /Learned from 5 English posts and comments/.test(fromText) && /never replies and posts made in this app/.test(fromText) && !/made in the app/.test(readyText) && usedStyle === 1 && learnPlatformDisabled,
+    { readyText, styleDesc, styleWords, measured, fromText, usedStyle, learnPlatformDisabled })
+  // A reply drafted for Reddit now: the test reply repeats "agreeing on one source of truth for answers" → warned.
+  const styled = randomUUID()
+  withDb((d) => d.prepare(`INSERT INTO discovered_posts (id, user_id, project_id, platform, external_id, url, title, body, author, author_headline, community, posted_at, posted_at_approx, relative_time,
+      first_seen_at, fetched_at, like_count, comment_count, share_count, view_count, keyword_matches, content_hash, status, created_at, updated_at)
+      VALUES (?, ?, ?, 'reddit', 'reddit:c', 'https://example.com/reddit/c', 'Answers all over the place', 'Our agents all answer differently.', 'u/c', '', 'sysadmin', ?, 0, '', ?, ?, 1, 0, NULL, NULL, ?, 'hash-c', 'new', ?, ?)`)
+    .run(styled, owner, project.id, Date.now(), Date.now(), Date.now(), JSON.stringify([['helpdesk']]), Date.now(), Date.now()))
+  await win.click('[data-nav="inbox"]')
+  await win.selectOption('[data-inbox-sort]', 'posted')
+  await win.selectOption('[data-inbox-sort]', 'fetched')
+  const card3 = win.locator('[data-inbox-list] > *', { has: win.locator(`[data-post="${styled}"]`) })
+  await card3.locator('[data-ai-suggest]').click()
+  await card3.locator('[data-toggle="why-comment"]').waitFor({ timeout: 15000 })
+  const readFirst = await card3.locator('[data-reply-panel]').textContent()
+  await card3.locator('[data-toggle="why-comment"]').click()
+  const copyWatch = await card3.locator('[data-watch-out]').textContent({ timeout: 5000 }).catch(() => '')
+  record('A16', 'A reply draft that repeats the person\'s earlier words is flagged before posting ("Read before posting", then the reason)',
+    /Read before posting/.test(readFirst) && /repeats words from your earlier writing \(".*agreeing on one source/.test(copyWatch), copyWatch)
+  // Refresh reminder where replies are written: last read from Reddit 31 days ago → asked in the Inbox; "Not now" holds.
+  withDb((d) => d.prepare("UPDATE style_profiles SET platform_read_at = ? WHERE platform = 'reddit'").run(Date.now() - 31 * 86_400_000))
+  await win.click('[data-nav="projects"]')
+  await win.click('[data-nav="inbox"]')
+  const reminder = await win.textContent('[data-style-reminder]', { timeout: 10000 }).catch(() => '')
+  const refreshOff = await win.locator('[data-style-reminder-refresh="reddit"]').isDisabled().catch(() => null)   // Reddit not connected here
+  await win.click('[data-style-reminder-not-now="reddit"]')
+  const gone = await until(async () => (await win.locator('[data-style-reminder]').count()) === 0, 5000)
+  await win.click('[data-nav="projects"]')
+  await win.click('[data-nav="inbox"]')
+  await win.waitForSelector('[data-inbox-list]', { timeout: 10000 })
+  const stillGone = (await win.locator('[data-style-reminder]').count()) === 0
+  const snoozed = withDb((d) => d.prepare("SELECT value FROM settings WHERE key = 'styleRefreshSnooze:reddit'").get()?.value)
+  const readJobs = withDb((d) => d.prepare("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'readHistory'").get().n)
+  record('A17', 'Refresh reminder in the Inbox after 30 days; "Not now" hides it for a week; nothing read without a click',
+    /Reddit writing style was last read from Reddit over 30 days ago/.test(reminder) && refreshOff === true && !!gone && stillGone && Number(snoozed) > Date.now() + 6 * 86_400_000 && readJobs === 0,
+    { reminder: reminder.slice(0, 90), refreshOff, gone, stillGone, snoozed, readJobs })
+  await win.click('[data-nav="settings"]')
+
   // ---- the narrow window: the sidebar becomes an icon rail ----
   const resize = (w) => app.evaluate(({ BrowserWindow }, w) => { const b = BrowserWindow.getAllWindows().find((x) => x.isVisible()); b.setSize(w, 800) }, w)
   await resize(1000)

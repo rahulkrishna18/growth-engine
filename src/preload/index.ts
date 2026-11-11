@@ -76,6 +76,14 @@ const api: JsdApi = {
     settings: () => call(IPC.analyticsSettings),
     saveSettings: (settings) => call(IPC.analyticsSaveSettings, settings),
   },
+  style: {
+    get: (platform) => call(IPC.styleGet, platform),
+    learn: (platform, fromPlatform) => call(IPC.styleLearn, platform, fromPlatform),
+    addSamples: (platform, text) => call(IPC.styleAddSamples, platform, text),
+    update: (platform, patch) => call(IPC.styleUpdate, platform, patch),
+    remove: (platform) => call(IPC.styleRemove, platform),
+    snooze: (platform) => call(IPC.styleSnooze, platform),
+  },
   reddit: {
     list: () => call(IPC.redditList),
     openDraft: (draft) => call(IPC.redditOpenDraft, draft),

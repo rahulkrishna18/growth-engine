@@ -260,6 +260,13 @@ module.exports = function commandsFor({ platform, electron }) {
       }));
     },
 
+    // Writing style (T07): our own latest posts and comments, read-only, only
+    // when the person asks (Learn or Refresh in Settings).
+    async readHistory({ perKind }) {
+      await requireSession(platform);
+      return onPage((page) => engagementCollectors.readOwnHistory(platform, page, { perKind: Math.max(1, Math.min(50, Number(perKind) || 10)) }));
+    },
+
     // Health check (the POC's feasibility run, for this platform): is the
     // saved login there, does the site accept it, does a small search work?
     async healthCheck({ query = 'customer support software' }) {

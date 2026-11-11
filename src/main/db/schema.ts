@@ -368,3 +368,37 @@ CREATE TABLE engagement_snapshots (
 );
 CREATE INDEX idx_eng_snap ON engagement_snapshots (target_id, captured_at);
 `
+
+// 7: writing style (T07). One profile per platform (social accounts are shared
+// on this Mac): the measured style, the AI's description of it and the style
+// words, made only when someone asks. Samples read from the platform or
+// pasted are kept on this Mac only, to measure the style and for the copy
+// check; posts and comments made in the app are read from their own tables.
+export const SQL_007_STYLE = `
+CREATE TABLE style_profiles (
+  platform          TEXT PRIMARY KEY CHECK (platform IN ('linkedin', 'reddit', 'x')),
+  enabled           INTEGER NOT NULL DEFAULT 1,       -- used in drafts
+  keep_house_style  INTEGER NOT NULL DEFAULT 1,       -- the house rules (no emoji, dashes, hashtags) win over this style
+  description       TEXT NOT NULL DEFAULT '',         -- how they write, never what about
+  style_words       TEXT NOT NULL DEFAULT '[]',       -- JSON string[]: connectors and fillers they use
+  stats             TEXT NOT NULL DEFAULT '{}',       -- JSON StyleStats (measured here)
+  samples           INTEGER NOT NULL DEFAULT 0,       -- English items the description was made from
+  described_at      INTEGER,
+  platform_read_at  INTEGER,                          -- last time their history was read from the platform
+  updated_by        TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at        INTEGER NOT NULL,
+  updated_at        INTEGER NOT NULL
+);
+CREATE TABLE style_samples (
+  id           TEXT PRIMARY KEY,
+  platform     TEXT NOT NULL CHECK (platform IN ('linkedin', 'reddit', 'x')),
+  source       TEXT NOT NULL CHECK (source IN ('platform', 'pasted')),
+  kind         TEXT NOT NULL CHECK (kind IN ('post', 'comment')),
+  external_id  TEXT,                                  -- t1_ / t3_ / x:<id> when read from the platform
+  text         TEXT NOT NULL,
+  posted_at    INTEGER,
+  created_at   INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX idx_style_samples_ext ON style_samples (platform, external_id) WHERE external_id IS NOT NULL;
+CREATE INDEX idx_style_samples ON style_samples (platform, posted_at);
+`

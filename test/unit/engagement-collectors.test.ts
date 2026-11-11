@@ -120,6 +120,79 @@ describe('Reddit', () => {
     const tree = [listing(), listing({ kind: 't1', data: { ...t1('t1_c', 'me', 'Edited  on Reddit').data, created_utc: 1_800_000_000 } }, t1('t1_d', 'other', 'Hi'))]
     expect(e.ourRedditComments(tree, { user: 'me' })).toEqual([{ id: 't1_c', url: 'https://www.reddit.com/r/x/comments/abc/t/c/', text: 'Edited on Reddit', at: 1_800_000_000_000 }])
   })
+  it('X: posts from the profile tab, replies from the Replies tab, read from the page; X\'s data adds the full text', async () => {
+    const listeners: ((r: unknown) => void)[] = []
+    let url = 'https://x.com/home'
+    const onPage: Record<string, { id: string; text: string; at: number | null }[]> = {
+      'https://x.com/Me': [{ id: '301', text: 'A post of mine', at: Date.UTC(2026, 10, 5, 10) }],
+      'https://x.com/Me/with_replies': [{ id: '301', text: 'A post of mine', at: Date.UTC(2026, 10, 5, 10) }, { id: '300', text: 'A reply of mine… Show more', at: Date.UTC(2026, 10, 6, 10) }],
+    }
+    const payload = detail(tweet('300', 'Me', '@them A reply of mine, in full', [6, 30], { in_reply_to_status_id_str: '100', created_at: 'Fri Nov 06 10:00:00 +0000 2026' }), tweet('303', 'other', 'Not mine', [0, 8]))
+    const page = {
+      url: () => url,
+      goto: async (u: string) => { url = u; if (/with_replies/.test(u)) for (const l of listeners) l({ url: () => 'https://x.com/i/api/graphql/abc/UserTweetsAndReplies?v=1', json: async () => payload }) },
+      on: (_e: string, l: (r: unknown) => void) => { listeners.push(l) },
+      off: () => {},
+      locator: () => ({ getAttribute: async () => '/Me', first: () => ({ waitFor: async () => {} }) }),
+      evaluate: async (_fn: unknown, handle: string) => (handle === 'Me' ? onPage[url] || [] : []),
+      mouse: { wheel: async () => {} },
+      waitForTimeout: async () => {},
+    }
+    const r = await e.readOwnHistory('x', page, {})
+    expect(r.items).toEqual([
+      { id: 'x:300', kind: 'comment', text: 'A reply of mine, in full', at: Date.UTC(2026, 10, 6, 10) },
+      { id: 'x:301', kind: 'post', text: 'A post of mine', at: Date.UTC(2026, 10, 5, 10) },
+    ])
+    expect(r.seen).toEqual({ handle: 'Me', answers: 1, fromData: 2, onPosts: 1, onReplies: 2, ours: 2 })
+  })
+
+  it('reads our own latest comments and posts for the writing style: older ones too (no date filter), removed ones left out', async () => {
+    const asked: string[] = []
+    const page = {
+      goto: async () => {},
+      evaluate: async (_fn: unknown, path: string) => {
+        asked.push(path)
+        if (path.startsWith('/api/me.json')) return { status: 200, body: { data: { name: 'me' } } }
+        if (path.startsWith('/user/me/comments.json')) return { status: 200, body: { data: { children: [
+          { data: { name: 't1_new', body: 'A newer comment of mine.', created_utc: 2000 } },
+          { data: { name: 't1_gone', body: '[removed]', created_utc: 2100 } },
+          { data: { name: 't1_old', body: 'An older one.', created_utc: 500 } },
+        ] } } }
+        return { status: 200, body: { data: { children: [{ data: { name: 't3_p', title: 'My post', is_self: true, selftext: 'Its text.', created_utc: 1500 } }] } } }
+      },
+    }
+    const r = await e.readOwnHistory('reddit', page, {})
+    expect(r).toMatchObject({ used: 3, seen: { items: 4, ours: 3 }, items: [
+      { id: 't1_new', kind: 'comment', text: 'A newer comment of mine.', at: 2_000_000 },
+      { id: 't3_p', kind: 'post', text: 'My post\nIts text.', at: 1_500_000 },
+      { id: 't1_old', kind: 'comment', text: 'An older one.', at: 500_000 },
+    ] })
+    // The bug this guards against: a "since" left over from an earlier read that found nothing hid everything older.
+    expect((await e.readOwnHistory('reddit', page, { since: Date.now() })).items).toHaveLength(3)
+    expect(asked.filter((p) => p.startsWith('/user/me/')).every((p) => /[?&]limit=10\b/.test(p))).toBe(true)   // 10 comments and 10 posts at most
+  })
+  it('LinkedIn: our posts (Posts tab) and our comments (Comments tab), one page each; says what the pages held', async () => {
+    const visited: string[] = []
+    let url = 'https://www.linkedin.com/feed/'
+    const page = {
+      goto: async (u: string) => { visited.push(u); url = /\/in\/me\//.test(u) ? 'https://www.linkedin.com/in/ann-lee/' : u },
+      waitForURL: async () => {}, waitForFunction: async () => {}, url: () => url, waitForTimeout: async () => {}, mouse: { wheel: async () => {} },
+      evaluate: async (_fn: unknown, { kind }: { kind: string }) => (kind === 'post'
+        ? { items: [{ id: 'urn:li:activity:1', text: 'A post of mine.', at: null }], seen: { updates: 3, withText: 1 } }
+        : { items: [{ id: 'urn:li:comment:(activity:9,2)', text: 'A comment of mine.', at: null }, { id: null, text: 'One without an ID.', at: null }, ...Array.from({ length: 10 }, (_, i) => ({ id: `c${i}`, text: `Older comment ${i}.`, at: null }))], seen: { comments: 14, ours: 12, withText: 12 } }),
+    }
+    const r = await e.readOwnHistory('linkedin', page, {})
+    // At most 10 comments: the newest (first on the page) ones.
+    expect(r.items.filter((i: { kind: string }) => i.kind === 'comment')).toHaveLength(10)
+    expect(r.items.slice(0, 3)).toEqual([
+      { id: 'urn:li:activity:1', kind: 'post', text: 'A post of mine.', at: null },
+      { id: 'urn:li:comment:(activity:9,2)', kind: 'comment', text: 'A comment of mine.', at: null },
+      { id: null, kind: 'comment', text: 'One without an ID.', at: null },
+    ])
+    expect(r.seen).toMatchObject({ profile: 'ann-lee', shares: { updates: 3, withText: 1 }, comments: { comments: 14, ours: 12, withText: 12 }, sharesWait: 0, commentsWait: 0 })
+    expect(visited.slice(1)).toEqual(['https://www.linkedin.com/in/ann-lee/recent-activity/shares/', 'https://www.linkedin.com/in/ann-lee/recent-activity/comments/'])
+    expect(r.used).toBe(3)
+  })
   it('counts direct replies, including the ones Reddit folds into "more"', () => {
     const body = [listing(), listing(t1('t1_c', 'me', 'x', listing(t1('t1_d', 'a', 'r1'), t1('t1_e', 'b', 'r2'), { kind: 'more', data: { count: 3 } })))]
     expect(e.redditReplyCount(body)).toBe(5)

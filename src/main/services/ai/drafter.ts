@@ -1,5 +1,6 @@
 // AI drafts: a reply with "why this post" and "why this comment" (one call),
-// new versions of a reply, and posts for Compose. Every result is a draft the
+// new versions of a reply, and posts for Compose, in the person's own English
+// writing style when they have one (style.ts), checked for copied words. Every result is a draft the
 // person edits and approves; nothing here publishes anything.
 import { ANGLES, type Angle, type FitStrength, type PostDraft, type PostDraftRequest, type Platform, type PromotionRequest, type PromotionType, type PublicUser, type RegenerateOptions, type ReplySuggestion, type Result } from '@shared/types'
 import { db } from '../../db'
@@ -8,6 +9,7 @@ import { getPostRow, type PostRow } from '../../db/repos/posts'
 import { postEvents } from '../events'
 import { log, logError } from '../logger'
 import { projectFor } from '../projects'
+import { copyWarning, draftStyle } from '../style'
 import { AiError, runAi } from './client'
 import { ANALYZE_SCHEMA, DRAFT_SCHEMA, REGENERATE_SCHEMA, analyzePrompt, draftPostPrompt, nextAngle, regeneratePrompt, systemPrompt, type PromptPost } from './prompts'
 import { consistentPromotion, fitToPlatform, mentionsProject, tidy } from './text'
@@ -33,6 +35,7 @@ function cleanReply(out: ReplyOut, platform: Platform, projectName: string, requ
   const comment = fitToPlatform(platform, out.comment)
   const watch = [tidy(out.watchOut)]
   if (requested === 'none' && mentionsProject(comment, projectName)) watch.push(`It mentions ${projectName} although no mention was asked for: edit that out or get a new version.`)
+  watch.push(copyWarning(platform, comment))
   return {
     comment, why_comment: tidy(out.whyComment), watch_out: watch.filter(Boolean).join(' '),
     promotion_type: consistentPromotion(out.promotionType, comment, projectName), product_fit: out.productFit,
@@ -48,7 +51,7 @@ export async function suggestReply(user: PublicUser, postId: string, promotion: 
   try {
     const r = await runAi<AnalyzeOut>({
       kind: 'analysis', user, projectId: project.id, effort: 'medium', schema: ANALYZE_SCHEMA,
-      system: systemPrompt(project), prompt: analyzePrompt(asPost(row), requested, recentPostedComments(db(), project.id)),
+      system: systemPrompt(project), prompt: analyzePrompt(asPost(row), requested, recentPostedComments(db(), project.id), draftStyle(row.platform as Platform)),
     })
     const d = r.data
     insertSuggestion(db(), {
@@ -73,7 +76,7 @@ export async function regenerateReply(user: PublicUser, postId: string, options:
   try {
     const r = await runAi<ReplyOut>({
       kind: 'regenerate', user, projectId: project.id, effort: 'medium', schema: REGENERATE_SCHEMA, system: systemPrompt(project),
-      prompt: regeneratePrompt(asPost(row), requested, angle, versions.slice(-6).map((v) => ({ comment: v.comment, angle: v.angle })), recentPostedComments(db(), project.id)),
+      prompt: regeneratePrompt(asPost(row), requested, angle, versions.slice(-6).map((v) => ({ comment: v.comment, angle: v.angle })), recentPostedComments(db(), project.id), draftStyle(row.platform as Platform)),
     })
     insertSuggestion(db(), { kind: 'regenerate', post_id: row.id, project_id: project.id, user_id: user.id, platform: row.platform, model: r.model, ...cleanReply(r.data, row.platform as Platform, project.name, requested) }, r.tokens)
     postEvents.emit('changed', project.id)
@@ -98,7 +101,7 @@ export async function draftPost(user: PublicUser, req: PostDraftRequest): Promis
     const r = await runAi<DraftOut>({
       kind: 'post_draft', user, projectId: project?.id ?? null, effort: 'medium', schema: DRAFT_SCHEMA,
       system: systemPrompt(project || { name: '(no project chosen)', description: '', context: '', brandRules: '' }),
-      prompt: draftPostPrompt({ platform, brief, keyPoints: req.keyPoints, link: req.link, promotion, length }),
+      prompt: draftPostPrompt({ platform, brief, keyPoints: req.keyPoints, link: req.link, promotion, length, style: draftStyle(platform) }),
     })
     const d = r.data
     const body = platform === 'x' ? fitToPlatform('x', d.body) : tidy(d.body)
@@ -109,7 +112,8 @@ export async function draftPost(user: PublicUser, req: PostDraftRequest): Promis
       kind: 'post_draft', project_id: project?.id ?? null, user_id: user.id, platform, model: r.model, post_title: title, post_body: body,
       why_comment: tidy(d.why), claims_to_check: claimsJson(claims), promotion_type: promotionType, requested_promotion: promotion, brief,
     }, r.tokens)
-    return { ok: true, value: { id, platform, title, body, why: tidy(d.why), claimsToCheck: claims, promotionType } }
+    const copied = copyWarning(platform, `${title}\n${body}`)
+    return { ok: true, value: { id, platform, title, body, why: tidy(d.why), claimsToCheck: claims, promotionType, ...(copied ? { copyWarning: copied } : {}) } }
   } catch (e) { return failed(e) }
 }
 

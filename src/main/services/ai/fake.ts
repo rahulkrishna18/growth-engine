@@ -24,6 +24,16 @@ export function fakeAnswer(kind: string, prompt: string): unknown {
       gaps: ['Test mode: no pricing found.'],
     }
   }
+  if (kind === 'style_profile') {
+    // Counts the texts it was given; one sentence tries to slip in a quote, which the app must cut.
+    const texts = [...prompt.matchAll(/<text>([\s\S]*?)<\/text>/g)].map((m) => m[1])
+    const quote = (texts[0] || '').split(/\s+/).slice(0, 8).join(' ')
+    return {
+      description: `Test mode: style from ${texts.length} texts. Writes short, direct sentences and uses contractions. Says "${quote}" a lot.`,
+      styleWords: ['honestly', 'that said', 'Salesforce', 'a bit', 'in my experience', 'a very long phrase here'],
+      formality: 'casual',
+    }
+  }
   if (kind === 'post_draft') {
     const reddit = /Reddit post/.test(prompt)
     return {

@@ -2,7 +2,7 @@
 import type {
   WriteLimitsStatus, AnalyticsCheckState, AnalyticsData, AnalyticsDayEstimate, AnalyticsItemDetail, AnalyticsQuery, AnalyticsSettings,
   AccountState, ActivityEntry, AiStatus, AuthState, DashboardData, FoundPost, Report, ReportFormat, ReportQuery, PostDraft, PostDraftRequest, PromotionRequest, RegenerateOptions, ReplySuggestion, DiscoveredPost, DiscoveryResult, Job, JobOutcome, JobRequest, LogLine, NewUserInput, Platform,
-  PickedDocument, PostPage, PostQuery, PostStatus, Project, ProjectInput, ProjectSetupProgress, ProjectSetupResult, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
+  PickedDocument, PostPage, StyleProfileView, PostQuery, PostStatus, Project, ProjectInput, ProjectSetupProgress, ProjectSetupResult, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
 } from './types'
 
 export const IPC = {
@@ -53,6 +53,12 @@ export const IPC = {
   analyticsEstimateDay: 'analytics:estimateDay',
   analyticsSettings: 'analytics:settings',
   analyticsSaveSettings: 'analytics:saveSettings',
+  styleGet: 'style:get',
+  styleLearn: 'style:learn',
+  styleAddSamples: 'style:addSamples',
+  styleUpdate: 'style:update',
+  styleRemove: 'style:remove',
+  styleSnooze: 'style:snooze',
   jobsRun: 'jobs:run',
   jobsList: 'jobs:list',
   writeLimits: 'jobs:writeLimits',
@@ -188,6 +194,16 @@ export interface JsdApi {
     estimateDay(day: { from: number; to: number }): Promise<Result<AnalyticsDayEstimate>>
     settings(): Promise<AnalyticsSettings>
     saveSettings(settings: Partial<AnalyticsSettings>): Promise<Result<AnalyticsSettings>>   // administrators
+  }
+  // Writing style per platform (T07): learned only when asked; fromPlatform
+  // reads the latest history first (Reddit, X). Style only, never content.
+  style: {
+    get(platform: Platform): Promise<StyleProfileView>
+    learn(platform: Platform, fromPlatform?: boolean): Promise<Result<StyleProfileView>>
+    addSamples(platform: Platform, text: string): Promise<Result<StyleProfileView>>   // pasted posts or comments, separated by a blank line
+    update(platform: Platform, patch: { enabled?: boolean; keepHouseStyle?: boolean; description?: string }): Promise<Result<StyleProfileView>>
+    remove(platform: Platform): Promise<Result<StyleProfileView>>   // the style and its samples
+    snooze(platform: Platform): Promise<Result<StyleProfileView>>   // "Not now" on the refresh reminder (a week)
   }
   reddit: {
     list(): Promise<RedditPost[]>

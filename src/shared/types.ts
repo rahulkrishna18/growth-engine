@@ -24,6 +24,7 @@ export type JobKind =
   | 'status' | 'discover' | 'comment' | 'publish' | 'editPost' | 'deletePost'
   | 'verifyRedditPost' | 'findRedditPost' | 'redditCounts' | 'healthCheck' | 'diagnostics'
   | 'engagement' | 'findComment'           // analytics (background, read-only)
+  | 'readHistory'                          // writing style: our own latest posts and comments (read-only)
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 export const WRITE_KINDS: JobKind[] = ['comment', 'publish', 'editPost', 'deletePost']
 
@@ -272,7 +273,8 @@ export interface PostDraftRequest {
   promotion: PromotionRequest
   length: 'short' | 'medium' | 'long'
 }
-export interface PostDraft { id: string; platform: Platform; title: string; body: string; why: string; claimsToCheck: string[]; promotionType: PromotionType }
+// copyWarning: the draft repeats words from the person's earlier writing (T07).
+export interface PostDraft { id: string; platform: Platform; title: string; body: string; why: string; claimsToCheck: string[]; promotionType: PromotionType; copyWarning?: string }
 export interface AiUsageWindow { calls: number; failures: number; inputTokens: number; outputTokens: number; cacheReadTokens: number }
 export interface AiStatus {
   configured: boolean
@@ -479,3 +481,27 @@ export interface WriteLimitState {
   reason: 'cooldown' | 'daily' | null
 }
 export interface WriteLimitsStatus { now: number; platforms: Record<Platform, Record<WriteKind, WriteLimitState>> }
+
+// ---- writing style (T07) ----
+// How the person writes English on one platform (never what about), learned
+// only when they ask. Used in reply and post drafts when enabled.
+export interface StyleProfileView {
+  platform: Platform
+  exists: boolean
+  enabled: boolean
+  keepHouseStyle: boolean        // the house rules (no emoji, dashes, hashtags) win over this style
+  description: string
+  styleWords: string[]
+  measured: string[]             // the measurements, as short lines
+  samples: number                // English items the description was made from
+  available: { platform: number; pasted: number }   // items the next learn would use (never the app's own posts)
+  describedAt: number | null
+  platformReadAt: number | null
+  refreshSuggested: boolean      // last read from the platform over 30 days ago
+  canReadPlatform: boolean       // its history can be read (LinkedIn, Reddit, X)
+  note: string                   // e.g. why there is no description yet
+  lastRead?: { found: number; added: number }   // only in the answer to a platform read: posts and comments found, and new ones
+}
+export const STYLE_MIN_SAMPLES = 5
+export const STYLE_READ_PER_KIND = 10     // posts and comments read from the platform, and learned from, at most of each
+export const STYLE_REFRESH_DAYS = 30

@@ -438,7 +438,212 @@ async function findComment(platform, page, { postUrl, text, before, exclude = []
   return answer(r, 3, (m) => ({ id: m.id, url: m.url, text: m.text }));
 }
 
+// ---- our own history, for the writing style (T07) ----
+// Read-only, only when the person asks: their latest posts and comments, at
+// most `perKind` of each. No date filter: a read that found nothing must not
+// hide older posts from the next one; ones already kept are skipped by ID. Reddit: its API (3 requests). X: their
+// profile's replies tab (one page, a few scrolls). LinkedIn: their profile's
+// Posts and Comments activity pages (one page each, a few scrolls; LinkedIn
+// shows no exact dates there, so every item read is kept and duplicates are
+// skipped by their ID).
+// Returns { items: [{ id, kind, text, at }], used, seen } (seen: what the
+// platform sent, to tell an empty account from a page that changed).
+const LINKEDIN_POSTS = 'a[href*="urn:li:activity:"], a[href*="urn:li:ugcPost:"], a[href*="urn:li:share:"], a[href*="/feed/update/"], a[href*="/posts/"], [data-urn^="urn:li:activity:"]';
+const LINKEDIN_COMMENTS = '[id^="replaceableComment_urn:li:comment:"], article.comments-comment-entity, article.comments-comment-item';
+// The newest `n` posts and the newest `n` comments (items in page order when there are no dates).
+function newestPerKind(items, n) {
+  const sorted = items.some((i) => i.at) ? [...items].sort((a, b) => (b.at || 0) - (a.at || 0)) : items;
+  const keep = new Set([...sorted.filter((i) => i.kind === 'post').slice(0, n), ...sorted.filter((i) => i.kind === 'comment').slice(0, n)]);
+  return sorted.filter((i) => keep.has(i));
+}
+async function readOwnHistory(platform, page, { perKind = 10 } = {}) {
+  if (platform === 'reddit') {
+    await page.goto('https://www.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
+    const user = await redditUser(page);
+    if (!user) throw new Error('Not signed in to Reddit.');
+    const [comments, posts] = await Promise.all([
+      redditGet(page, `/user/${encodeURIComponent(user)}/comments.json?raw_json=1&sort=new&limit=${Math.min(100, perKind)}`),
+      redditGet(page, `/user/${encodeURIComponent(user)}/submitted.json?raw_json=1&sort=new&limit=${Math.min(100, perKind)}`),
+    ]);
+    const items = [];
+    for (const c of (comments.body && comments.body.data && comments.body.data.children) || []) {
+      const d = c.data || {};
+      if (d.body && d.body !== '[deleted]' && d.body !== '[removed]') items.push({ id: d.name, kind: 'comment', text: d.body, at: d.created_utc ? d.created_utc * 1000 : null });
+    }
+    for (const c of (posts.body && posts.body.data && posts.body.data.children) || []) {
+      const d = c.data || {};
+      const text = [d.title, d.is_self ? d.selftext : ''].filter(Boolean).join('\n');
+      if (text && d.selftext !== '[deleted]' && d.selftext !== '[removed]') items.push({ id: d.name, kind: 'post', text, at: d.created_utc ? d.created_utc * 1000 : null });
+    }
+    const all = [...((comments.body && comments.body.data && comments.body.data.children) || []), ...((posts.body && posts.body.data && posts.body.data.children) || [])].length;
+    return { items: newestPerKind(items, perKind), used: 3, seen: { answers: [comments.status, posts.status].join(' '), items: all, ours: items.length } };
+  }
+  if (platform === 'x') {
+    // From the page itself (X's own data is used too when it comes): the
+    // profile tab holds our posts, the Replies tab our posts and replies.
+    // X drops posts that scroll out of view, so each pass is collected.
+    const handle = await xHandle(page);
+    if (!handle) throw new Error('Not signed in to X.');
+    const bodies = [];
+    const onResponse = (r) => { if (/\/graphql\/[^/]+\/(UserTweetsAndReplies|UserTweets)\b/.test(r.url())) r.json().then((b) => bodies.push(b)).catch(() => {}); };
+    page.on('response', onResponse);
+    const shown = {};
+    const fromPage = async (tab) => {
+      const found = new Map();
+      await page.goto(`https://x.com/${handle}${tab === 'posts' ? '' : '/with_replies'}`, { waitUntil: 'commit', timeout: 45000 });
+      await page.locator('article[data-testid="tweet"]').first().waitFor({ timeout: 25000 }).catch(() => {});
+      for (let pass = 0; pass < 4; pass += 1) {
+        for (const t of await page.evaluate(xOwnArticles, handle)) if (!found.has(t.id)) found.set(t.id, t);
+        if (pass < 3) { await page.mouse.wheel(0, 2500); await page.waitForTimeout(1500); }
+      }
+      shown[tab] = found.size;
+      return found;
+    };
+    let posts, all;
+    try {
+      posts = await fromPage('posts');
+      all = await fromPage('replies');
+    } finally { page.off('response', onResponse); }
+    const tweets = new Map();
+    for (const b of bodies) xTweetsFromPayload(b, tweets);
+    const byId = new Map();
+    for (const [id, t] of [...posts, ...all]) byId.set(id, { id: `x:${id}`, kind: posts.has(id) ? 'post' : 'comment', text: t.text, at: t.at });
+    // X's own data, when it came: the full text (no "Show more"), and whether it is a reply.
+    for (const t of tweets.values()) {
+      if (t.handle.toLowerCase() !== handle.toLowerCase() || !t.text || /^RT @/.test(t.text)) continue;
+      byId.set(t.id, { id: `x:${t.id}`, kind: t.inReplyTo ? 'comment' : 'post', text: t.text, at: t.at });
+    }
+    const items = [...byId.values()];
+    return { items: newestPerKind(items, perKind), used: 3, seen: { handle, answers: bodies.length, fromData: tweets.size, onPosts: shown.posts, onReplies: shown.replies, ours: items.length } };
+  }
+  if (platform === 'linkedin') {
+    const profile = await linkedInProfileId(page);
+    if (!profile) throw new Error('Not signed in to LinkedIn.');
+    const items = [];
+    const seen = { profile };
+    let used = 1;
+    // Posts: the Posts tab, or (when it shows nothing, as on some accounts) All activity.
+    for (const [kind, tab] of [['post', 'shares'], ['post', 'all'], ['comment', 'comments']]) {
+      if (tab === 'all' && items.some((i) => i.kind === 'post')) continue;
+      used += 1;
+      await page.goto(`https://www.linkedin.com/in/${encodeURIComponent(profile)}/recent-activity/${tab}/`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      // The page first shows a loading skeleton: wait (up to 20 s) for the first post or comment.
+      const wanted = kind === 'post' ? LINKEDIN_POSTS : LINKEDIN_COMMENTS;
+      const started = Date.now();
+      await page.waitForFunction((sel) => !!document.querySelector(sel), wanted, { timeout: 20000 }).catch(() => {});
+      seen[`${tab}Wait`] = Math.round((Date.now() - started) / 1000);
+      await page.waitForTimeout(1500);
+      for (let i = 0; i < 2; i += 1) { await page.mouse.wheel(0, 2500); await page.waitForTimeout(1500); }
+      const found = await page.evaluate(linkedInOwnActivity, { kind, profile });
+      seen[tab] = found.seen;
+      items.push(...found.items.map((i) => ({ ...i, kind })));
+    }
+    return { items: newestPerKind(items, perKind), used, seen };
+  }
+  throw new Error(`Reading your history is not available for ${platform}.`);
+}
+
+// Runs in an X profile page: our own posts and replies shown there (others'
+// posts and our reposts of them are skipped: their link names another account).
+function xOwnArticles(handle) {
+  return [...document.querySelectorAll('article[data-testid="tweet"]')].map((article) => {
+    const time = article.querySelector('time');
+    const link = time && time.closest('a[href*="/status/"]');
+    const text = article.querySelector('[data-testid="tweetText"]');
+    if (!link || !text) return null;
+    const m = /^\/([^/]+)\/status\/(\d+)/.exec(new URL(link.getAttribute('href'), 'https://x.com').pathname);
+    if (!m || m[1].toLowerCase() !== String(handle).toLowerCase()) return null;
+    return { id: m[2], text: (text.innerText || '').trim(), at: Date.parse(time.getAttribute('datetime') || '') || null };
+  }).filter((t) => t && t.text);
+}
+
+// Runs in the LinkedIn activity page: our posts (Posts tab) or our comments
+// (Comments tab) with their own text, never the posts we commented on.
+// LinkedIn renames its classes, so the text is found by shape: the longest
+// block of text in the item that is not inside a profile link (the name and
+// headline are) or a nested comment. seen: what the page held; when nothing
+// is read, `shape` keeps the item's layout (tags and classes, text replaced
+// by its length, so none of the person's words) to fix the reader.
+function linkedInOwnActivity({ kind, profile }) {
+  const clean = (t) => String(t || '').replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').replace(/…\s*(see more|more)\s*$/i, '').trim();
+  const isOurs = (a) => { const h = a.getAttribute('href') || ''; return h.includes(`/in/${profile}/`) || h.endsWith(`/in/${profile}`) || h.includes(`/in/${profile}?`); };
+  const ours = (el) => [...el.querySelectorAll('a[href*="/in/"]')].slice(0, 3).some(isOurs);
+  const NESTED = '[id^="replaceableComment_urn:li:comment:"], article.comments-comment-entity, article.comments-comment-item';
+  // The smallest elements holding a block of text; the longest one wins.
+  const mainText = (root, skipHidden = true) => {
+    let best = '';
+    for (const el of root.querySelectorAll('span, p, div')) {
+      if (el.closest(skipHidden ? 'a[href*="/in/"], button, time, [aria-hidden="true"]' : 'a[href*="/in/"], button, time')) continue;
+      const inner = el.closest(NESTED);
+      if (inner && inner !== root && root.contains(inner)) continue;
+      const text = clean(el.innerText);
+      if (text.length < 15 || text.length <= best.length) continue;
+      const child = [...el.children].find((c) => clean(c.innerText).length >= 0.9 * text.length);
+      if (!child) best = text;
+    }
+    // Some text is marked aria-hidden (shown, but read out from a copy): try again with it.
+    return best || (skipHidden ? mainText(root, false) : '');
+  };
+  const shape = (el, depth = 7) => {
+    let out = '';
+    const walk = (n, d) => {
+      if (out.length > 6000) return;
+      if (n.nodeType === 3) { const t = n.textContent.trim(); if (t) out += `"${t.length}"`; return; }
+      if (n.nodeType !== 1 || /^(SCRIPT|STYLE|SVG|CODE|NOSCRIPT|svg)$/.test(n.tagName) || /skeleton|toast|loader|loading/i.test(n.getAttribute('class') || '')) return;
+      const cls = (n.getAttribute('class') || '').split(/\s+/).filter(Boolean).slice(0, 3).join('.');
+      const attrs = ['dir', 'data-view-name', 'role'].filter((x) => n.hasAttribute(x)).map((x) => `[${x}=${n.getAttribute(x)}]`).join('');
+      out += `<${n.tagName.toLowerCase()}${cls ? '.' + cls : ''}${n.id ? '#' + n.id.slice(0, 40) : ''}${attrs}`;
+      if (d < depth) { out += '>'; for (const c of n.childNodes) walk(c, d + 1); out += '</>'; } else out += '/>';
+    };
+    walk(el, 0);
+    return out;
+  };
+  if (kind === 'post') {
+    const urnOf = (href) => { const m = /urn:li:(?:activity|ugcPost|share):(\d+)|-(?:activity|ugcPost|share)-(\d+)/.exec(href || ''); return m ? (m[1] || m[2]) : ''; };
+    let containers = [...document.querySelectorAll('[data-urn^="urn:li:activity:"]')].map((el) => ({ el, id: el.getAttribute('data-urn') }));
+    if (!containers.length) {
+      // By the post links: the largest element around a link that holds no other post.
+      const byId = new Map();
+      for (const a of document.querySelectorAll('a[href*="urn:li:"], a[href*="/posts/"], a[href*="/feed/update/"]')) {
+        const id = urnOf(a.getAttribute('href'));
+        if (!id || byId.has(id)) continue;
+        let box = a;
+        for (let up = box.parentElement; up && up !== document.body; up = up.parentElement) {
+          const others = [...up.querySelectorAll('a[href*="urn:li:"], a[href*="/posts/"], a[href*="/feed/update/"]')].some((x) => { const o = urnOf(x.getAttribute('href')); return o && o !== id; });
+          if (others) break;
+          box = up;
+        }
+        byId.set(id, box);
+      }
+      containers = [...byId].map(([id, el]) => ({ el, id: `urn:li:activity:${id}` }));
+    }
+    const items = [];
+    for (const { el, id } of containers) {
+      // Ours only (All activity also lists posts we liked, reposted or commented on).
+      const head = clean(el.innerText).slice(0, 200);
+      if (/\b(reposted|liked|commented on|celebrates|loves|finds this|supports|replied)\b/i.test(head) || !ours(el)) continue;
+      const text = mainText(el);
+      if (text) items.push({ id, text, at: null });
+    }
+    const seen = { updates: containers.length, withText: items.length };
+    if (!items.length) seen.shape = shape(containers[0] ? containers[0].el : (document.querySelector('main') || document.querySelector('.scaffold-finite-scroll, .scaffold-layout__main, .application-outlet') || document.body), containers[0] ? 9 : 8);
+    return { items, seen };
+  }
+  const comments = [...document.querySelectorAll(NESTED)];
+  const mine = comments.filter((c) => ours(c) && !comments.some((o) => o !== c && c.contains(o) && ours(o)));
+  const items = [];
+  for (const c of mine) {
+    const text = mainText(c);
+    const id = (c.id || '').replace('replaceableComment_', '') || c.getAttribute('data-id') || '';
+    if (text) items.push({ id: id || null, text, at: null });
+  }
+  const seen = { comments: comments.length, ours: mine.length, withText: items.length };
+  if (!items.length && mine[0]) seen.shape = shape(mine[0], 10);
+  return { items, seen };
+}
+
 module.exports = {
+  readOwnHistory, linkedInOwnActivity, xOwnArticles,
   captureResponses, closeness, pickOurComment, xVisibleText, xTweetsFromPayload, xMetrics, ourXReplies, findXReply, xHandle, xPageTweets,
   linkedInPostMetrics, linkedInCommentMetrics, linkedInHidesComments, linkedInProfileId, findLinkedInComments, ourLinkedInComments, linkedInCommentUrl, isLinkedInPageData,
   redditGet, redditUser, ourRedditComments, findRedditComments, redditReplyCount, redditItemMetrics,

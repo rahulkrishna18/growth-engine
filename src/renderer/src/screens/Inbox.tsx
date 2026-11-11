@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, FolderKanban, Inbox as InboxIcon, Radar, Search } from 'lucide-react'
 import { PLATFORMS, PLATFORM_LABEL, type DiscoveryResult, type LeftOut, type Platform, type PostAiFilter, type PostPage, type PostSort, type PostStatus } from '@shared/types'
 import { PostCard } from '../components/PostCard'
+import { StyleRefreshReminder } from '../components/StyleRefreshReminder'
 import { Badge, Button, EmptyState, Input, Notice, PageHeader, PlatformMark, Segmented, Select, cx } from '../components/ui'
 import { useStore } from '../lib/store'
 
@@ -67,6 +68,7 @@ export function Inbox({ onOpenProjects }: { onOpenProjects(): void }) {
       <PageHeader title={currentProject.name} subtitle={currentProject.description || 'Posts this project found, ready for a reply.'}
         actions={<Button icon={<Radar className="size-4" />} busy={running} disabled={!runnable.length} onClick={discover} title={runnable.length ? `Search ${runnable.map((p) => PLATFORM_LABEL[p]).join(', ')}` : 'Add search phrases in the project first'} data-discover>Find new posts</Button>} />
 
+      <StyleRefreshReminder platforms={runnable} />
       {!runnable.length && <div className="mb-4"><Notice tone="warn" actions={<Button variant="secondary" onClick={onOpenProjects}>Edit project</Button>}>This project has no platform with search phrases yet.</Notice></div>}
       {running && <div className="mb-4"><Notice tone="busy">Searching {runnable.map((p) => PLATFORM_LABEL[p]).join(', ')}… This can take a minute or two per platform.</Notice></div>}
       {results && (
