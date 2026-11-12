@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react'
-import { ExternalLink, Globe, Send } from 'lucide-react'
+import { Check, ClipboardCopy, ExternalLink, Globe } from 'lucide-react'
 import { PLATFORMS, PLATFORM_LABEL, type Platform, type WriteLimitState } from '@shared/types'
 import { AiDraftPanel } from '../components/AiDraftPanel'
 import { RedditPostCard } from '../components/RedditPostCard'
 import { StyleRefreshReminder } from '../components/StyleRefreshReminder'
 import { Badge, Button, Card, Field, Input, Notice, PageHeader, PlatformMark, Segmented, Select, Textarea } from '../components/ui'
-import { outcomeError } from '../lib/format'
 import { blockedText, leftText, limitOf } from '../lib/limits'
 import { useStore } from '../lib/store'
 
@@ -13,18 +12,17 @@ const X_LIMIT = 280
 
 export function Compose() {
   const [platform, setPlatform] = useState<Platform>('linkedin')
-  const { accounts, projects, currentProject } = useStore()
+  const { projects, currentProject } = useStore()
   // Posts count towards a project (reports); defaults to the current one.
   const [projectId, setProjectId] = useState<string>('')
   useEffect(() => { setProjectId(currentProject?.id || '') }, [currentProject?.id])
   return (
     <div>
-      <PageHeader title="Compose" subtitle="Publish from your accounts. LinkedIn and X are published by the app; Reddit posts by you, in Chrome." />
+      <PageHeader title="Compose" subtitle="Write posts here, then publish them yourself: LinkedIn and X open with your post copied (Copy & open); Reddit opens as a draft in Chrome." />
       <StyleRefreshReminder platforms={[platform]} />
       <div className="mb-5 flex items-center justify-between">
         <Segmented value={platform} onChange={setPlatform}
           options={PLATFORMS.map((p) => ({ value: p, label: <><PlatformMark platform={p} size="sm" />{PLATFORM_LABEL[p]}</> }))} />
-        {platform !== 'reddit' && accounts[platform].state !== 'connected' && <Badge tone="warn">{PLATFORM_LABEL[platform]} is not connected</Badge>}
       </div>
       <div className="mb-5 flex items-center gap-3">
         <span className="text-[12px] font-medium text-zinc-600 dark:text-zinc-400">For project</span>
@@ -33,16 +31,14 @@ export function Compose() {
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </Select>
       </div>
-      <div hidden={platform !== 'linkedin'}><AutomatedComposer platform="linkedin" projectId={projectId} /></div>
-      <div hidden={platform !== 'x'}><AutomatedComposer platform="x" projectId={projectId} /></div>
+      <div hidden={platform !== 'linkedin'}><CopyOpenComposer platform="linkedin" projectId={projectId} /></div>
+      <div hidden={platform !== 'x'}><CopyOpenComposer platform="x" projectId={projectId} /></div>
       <div hidden={platform !== 'reddit'}><RedditComposer projectId={projectId} /></div>
     </div>
   )
 }
 
-interface Published { url: string; text: string }
-
-// Posts left today on this platform, or why the next one has to wait.
+// Posts left today on this platform, or why the next one has to wait (Reddit drafts).
 function PostLimitNote({ platform, state, blocked }: { platform: Platform; state: WriteLimitState | null; blocked: string | null }) {
   if (!state) return null
   return blocked
@@ -50,26 +46,40 @@ function PostLimitNote({ platform, state, blocked }: { platform: Platform; state
     : <span className="text-[12px] text-zinc-500" data-post-limit={platform}>{leftText(state, 'post')}</span>
 }
 
-function AutomatedComposer({ platform, projectId }: { platform: 'linkedin' | 'x'; projectId: string }) {
-  const { writeLimits } = useStore()
-  // Posting limit for this platform (5 posts a day, 10 minutes apart).
-  const postLimit = limitOf(writeLimits, platform, 'post')
-  const blocked = blockedText(postLimit, platform, 'post')
+// Where a new post is written on each site. X's post link takes the text
+// (prefilled); LinkedIn's post box opens and the text is pasted from the clipboard.
+const NEW_POST_URL: Record<'linkedin' | 'x', (text: string) => string> = {
+  linkedin: () => 'https://www.linkedin.com/feed/?shareActive=true',
+  x: (text) => `https://x.com/intent/post?text=${encodeURIComponent(text)}`,
+}
+
+// LinkedIn and X: nothing is published by the app. "Copy & open" copies the
+// post and opens the site's post box in the browser; the person publishes it
+// there, then marks it posted here (with its link, if they want it in Analytics).
+function CopyOpenComposer({ platform, projectId }: { platform: 'linkedin' | 'x'; projectId: string }) {
   const [text, setText] = useState('')
   const [draftId, setDraftId] = useState('') // the AI draft the text started from, if any
-  const [busy, setBusy] = useState('')
+  const [copied, setCopied] = useState('')   // the text copied and opened, until marked posted or not
+  const [link, setLink] = useState('')
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [published, setPublished] = useState<Published | null>(null)
+  const [posted, setPosted] = useState<{ text: string; url: string | null } | null>(null)
   const label = PLATFORM_LABEL[platform]
   const over = platform === 'x' && text.length > X_LIMIT
 
-  const publish = async () => {
+  const copyOpen = async () => {
     const body = text.trim()
-    if (!body || !await window.jsd.system.confirm(`Publish this post publicly on ${label} from your account?`, body)) return
-    setBusy('publish'); setError('')
-    const r = await window.jsd.jobs.run<{ url: string }>({ kind: 'publish', platform, projectId: projectId || undefined, label: `Publish on ${label}: ${body.slice(0, 50)}`, args: { text: body, ...(draftId ? { suggestionId: draftId } : {}) } })
-    setBusy('')
-    if (r.ok) { setPublished({ url: r.value.url, text: body }); setText('') } else setError(outcomeError(r))
+    if (!body) return
+    await window.jsd.system.copy(body)
+    await window.jsd.system.openExternal(NEW_POST_URL[platform](body))
+    setCopied(body); setError(''); setPosted(null)
+  }
+  const markPosted = async () => {
+    setBusy(true); setError('')
+    const r = await window.jsd.compose.markPosted({ platform, text: copied, projectId: projectId || undefined, suggestionId: draftId || undefined, link: link.trim() || undefined })
+    setBusy(false)
+    if (!r.ok) { setError(r.error); return }
+    setPosted({ text: copied, url: r.value.url }); setCopied(''); setLink(''); setText(''); setDraftId('')
   }
 
   return (
@@ -80,18 +90,28 @@ function AutomatedComposer({ platform, projectId }: { platform: 'linkedin' | 'x'
           <Textarea rows={7} value={text} onChange={(e) => setText(e.target.value)} placeholder={`What do you want to share on ${label}?`} data-compose-text={platform} />
         </Field>
         <div className="mt-4 flex flex-wrap items-center justify-end gap-3">
-          <PostLimitNote platform={platform} state={postLimit} blocked={blocked} />
-          <Button onClick={publish} busy={busy === 'publish'} disabled={!text.trim() || over || !!blocked} title={blocked || undefined} icon={<Send className="size-4" />}>Publish on {label}</Button>
+          <span className="text-[12px] text-zinc-500">{platform === 'x' ? 'Opens X with your post filled in.' : 'Opens LinkedIn\'s post box; paste your post there (⌘V or Ctrl+V).'}</span>
+          <Button onClick={copyOpen} disabled={!text.trim() || over || busy} title={`Copy the post and open ${label} to publish it`} icon={<ClipboardCopy className="size-4" />} data-compose-copy-open={platform}>Copy &amp; open</Button>
         </div>
-      </Card>
-      {error && <Notice tone="bad">{error}</Notice>}
-      {published && (
-        <Card>
-          <div className="flex items-center gap-2"><Badge tone="ok">Published and verified</Badge></div>
-          <p className="selectable mt-3 whitespace-pre-wrap text-[13px] text-zinc-700 dark:text-zinc-300">{published.text}</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="secondary" icon={<ExternalLink className="size-4" />} onClick={() => window.jsd.system.openExternal(published.url)}>Open</Button>
+        {copied && (
+          <div className="mt-3 grid gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-[12.5px] text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950 dark:text-indigo-200" data-compose-copied={platform}>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1">Copied{platform === 'linkedin' ? '. Paste it in the LinkedIn post box' : ' and filled in on X'}, check it and publish it there. Posted it?</span>
+              <Button icon={<Check className="size-4" />} busy={busy} disabled={busy} onClick={markPosted} data-compose-mark-posted={platform}>Mark as posted</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => { setCopied(''); setLink('') }} data-compose-not-posted={platform}>Not posted</Button>
+            </div>
+            <Input value={link} onChange={(e) => setLink(e.target.value)} disabled={busy} placeholder={`Link to your post (optional): shows it in Analytics. ${platform === 'linkedin' ? 'On LinkedIn: ··· → Copy link to post' : 'On X: Share → Copy link'}`} data-compose-link={platform} />
           </div>
+        )}
+      </Card>
+      {error && <div data-compose-error={platform}><Notice tone="bad">{error}</Notice></div>}
+      {posted && (
+        <Card data-compose-posted={platform}>
+          <div className="flex items-center gap-2"><Badge tone="ok">Marked as posted</Badge>{!posted.url && <span className="text-[12px] text-zinc-500">No link given, so it is in Reports but not in Analytics.</span>}</div>
+          <p className="selectable mt-3 whitespace-pre-wrap text-[13px] text-zinc-700 dark:text-zinc-300">{posted.text}</p>
+          {posted.url && <div className="mt-4 flex flex-wrap gap-2">
+            <Button variant="secondary" icon={<ExternalLink className="size-4" />} onClick={() => window.jsd.system.openExternal(posted.url!)}>Open</Button>
+          </div>}
         </Card>
       )}
     </div>

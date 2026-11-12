@@ -42,3 +42,23 @@ export function commentFromLink(platform: Platform, postUrl: string, link: strin
   const urn = `urn:li:comment:(${c.type}:${c.post},${c.comment})`
   return { ok: true, value: { id: urn, url: `https://www.linkedin.com/feed/update/urn:li:${c.type}:${c.post}/?commentUrn=${encodeURIComponent(urn)}` } }
 }
+
+// A link to our own LinkedIn or X post, pasted when a post published by hand
+// is marked posted: its standard address, so analytics can track it
+// (postExternalId reads the post's ID from it).
+export function postFromLink(platform: Platform, link: string): Result<string> {
+  const bad = (why = `That isn't a link to a post on ${PLATFORM_LABEL[platform]}.`): Result<string> => ({ ok: false, error: why })
+  let u: URL
+  try { u = new URL(String(link || '').trim()) } catch { return bad() }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return bad()
+  const host = u.hostname.replace(/^(www|mobile)\./, '')
+  if (platform === 'x') {
+    if (host !== 'x.com' && host !== 'twitter.com') return bad()
+    const m = /^\/([A-Za-z0-9_]{1,15})\/status\/(\d+)/.exec(u.pathname)
+    return m ? { ok: true, value: `https://x.com/${m[1]}/status/${m[2]}` } : bad()
+  }
+  if (platform !== 'linkedin' || host !== 'linkedin.com') return bad()
+  // /feed/update/urn:li:activity:<id>/ or /posts/<slug>-activity-<id>-xxxx (also ugcPost, share)
+  const m = /urn:li:(activity|ugcPost|share):(\d+)/.exec(decodeURIComponent(u.pathname)) || /-(activity|ugcPost|share)-(\d+)/.exec(u.pathname)
+  return m ? { ok: true, value: `https://www.linkedin.com/feed/update/urn:li:${m[1]}:${m[2]}/` } : bad('Use "Copy link to post" in the ··· menu of your post on LinkedIn.')
+}

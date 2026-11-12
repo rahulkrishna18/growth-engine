@@ -13,7 +13,8 @@ import { logActivity, recentActivity } from './db/repos/activity'
 import { getPost, getPostRow, insertComment, queryPosts, setPostStatus } from './db/repos/posts'
 import { listUsers as listUserRows } from './db/repos/users'
 import { accounts } from './services/accounts'
-import { commentFromLink } from './services/comment-link'
+import { commentFromLink, postFromLink } from './services/comment-link'
+import { insertPublishedPost } from './db/repos/created-posts'
 import { pickDocuments } from './services/documents'
 import { addPastedSamples, learnStyle, removeStyle, snoozeStyleRefresh, styleView, updateStyle } from './services/style'
 import { getTheme, setTheme } from './services/appearance'
@@ -43,9 +44,10 @@ import { AI_MODELS, type AiStatus, type PostDraftRequest, type PromotionRequest,
 const PDF_ACTIONS = 1000
 
 // Jobs the UI may start. verifyRedditPost / findRedditPost / redditCounts run
-// only inside their flows; status through accounts.refresh(). No 'comment':
-// replies are copied and posted by the person on the site (posts.markReplied).
-const UI_JOBS: JobKind[] = ['discover', 'publish', 'editPost', 'deletePost', 'healthCheck', 'diagnostics']
+// only inside their flows; status through accounts.refresh(). No 'comment' or
+// 'publish': replies and posts are copied and posted by the person on the site
+// (posts.markReplied, compose.markPosted).
+const UI_JOBS: JobKind[] = ['discover', 'editPost', 'deletePost', 'healthCheck', 'diagnostics']
 const isPlatform = (p: unknown): p is Platform => PLATFORMS.includes(p as Platform)
 const POST_STATUSES: PostStatus[] = ['new', 'commented', 'dismissed']
 
@@ -154,6 +156,21 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     postEvents.emit('changed', row.project_id)
     return { ok: true, value: getPost(db(), row.id) }
   })
+  // A LinkedIn or X post the person copied, published themselves and marked
+  // posted: recorded for reports; with its link, analytics tracks it too.
+  handle(IPC.composeMarkPosted, (u, input: { platform: Platform; text: string; projectId?: string; suggestionId?: string; link?: string }) => {
+    const platform = input?.platform
+    if (platform !== 'linkedin' && platform !== 'x') return { ok: false, error: 'Choose LinkedIn or X.' }
+    const body = String(input.text || '').trim()
+    if (!body) return { ok: false, error: 'Write the post first.' }
+    if (input.projectId && !projectFor(u, String(input.projectId))) return { ok: false, error: 'That project does not exist or is not yours.' }
+    const link = String(input.link || '').trim() ? postFromLink(platform, String(input.link)) : null
+    if (link && !link.ok) return link
+    const suggestion = input.suggestionId ? getSuggestion(db(), String(input.suggestionId)) : undefined
+    const id = insertPublishedPost(db(), { userId: u.id, projectId: input.projectId || null, platform, body, url: link?.ok ? link.value : null, aiSuggestionId: suggestion ? suggestion.id : null })
+    logActivity(db(), { userId: u.id, userName: u.name, projectId: input.projectId || undefined, platform, action: 'post_marked_posted', entityType: 'post', entityId: id })
+    return { ok: true, value: { id, url: link?.ok ? link.value : null } }
+  })
   handle(IPC.postsSaveFound, (u, projectId: string, post: FoundPost) => saveFoundPost(u, String(projectId), (post || {}) as never))
   handle(IPC.discoveryRun, (u, projectId: string, platforms?: Platform[]) => discoverProject(u, String(projectId), Array.isArray(platforms) ? platforms.filter(isPlatform) : undefined))
 
@@ -220,7 +237,6 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle(IPC.jobsRun, (u, request: JobRequest) => {
     if (!request || !UI_JOBS.includes(request.kind) || !isPlatform(request.platform)) return { ok: false, jobId: '', error: 'Not allowed.', code: 'BAD_INPUT' }
     if (request.projectId && !projectFor(u, String(request.projectId))) return { ok: false, jobId: '', error: 'That project does not exist or is not yours.', code: 'BAD_INPUT' }
-    if (request.kind === 'publish') { const allowed = checkWriteLimit(db(), request.platform, 'post'); if (!allowed.ok) return { ...allowed, jobId: '' } }
     return jobQueue().enqueue({ kind: request.kind, platform: request.platform, args: request.args || {}, label: request.label, projectId: request.projectId || undefined, userId: u.id })
   })
   handle(IPC.writeLimits, () => writeLimitsStatus(db()))

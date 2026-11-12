@@ -30,6 +30,7 @@ export const IPC = {
   postsQuery: 'posts:query',
   postsSetStatus: 'posts:setStatus',
   postsMarkReplied: 'posts:markReplied',
+  composeMarkPosted: 'compose:markPosted',
   postsSaveFound: 'posts:saveFound',
   discoveryRun: 'discovery:run',
   aiStatus: 'ai:status',
@@ -197,6 +198,11 @@ export interface JsdApi {
   }
   // Writing style per platform (T07): learned only when asked; fromPlatform
   // reads the latest history first (Reddit, X). Style only, never content.
+  // A LinkedIn or X post published by the person (Copy & open), marked posted.
+  // link: the post's own link, optional, so analytics can track it.
+  compose: {
+    markPosted(input: { platform: Platform; text: string; projectId?: string; suggestionId?: string; link?: string }): Promise<Result<{ id: string; url: string | null }>>
+  }
   style: {
     get(platform: Platform): Promise<StyleProfileView>
     learn(platform: Platform, fromPlatform?: boolean): Promise<Result<StyleProfileView>>

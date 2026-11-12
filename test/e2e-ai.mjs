@@ -162,6 +162,38 @@ try {
   const notes = await win.locator('[data-ai-draft-notes]:visible').textContent().catch(() => '')
   record('A9', 'Compose (LinkedIn): Draft with AI fills the editor and lists the claims to check', !!linkedinText && /many teams/.test(notes), { notes: notes.slice(0, 90) })
 
+  // ---- Compose: Copy & open instead of publishing (LinkedIn, X) ----
+  await win.locator('[data-compose-copy-open="linkedin"]').click()
+  await win.locator('[data-compose-copied="linkedin"]').waitFor({ timeout: 5000 })
+  const liClip = await app.evaluate(({ clipboard }) => clipboard.readText())
+  const liOpened = await app.evaluate(() => globalThis.opened.at(-1))
+  await win.fill('[data-compose-link="linkedin"]', 'https://www.linkedin.com/posts/ada_knowledge-base-activity-7400000000000000001-AbCd')
+  await win.click('[data-compose-mark-posted="linkedin"]')
+  await win.locator('[data-compose-posted="linkedin"]').waitFor({ timeout: 5000 })
+  const liRow = withDb((d) => d.prepare("SELECT status, url, ai_suggestion_id FROM created_posts WHERE platform = 'linkedin' ORDER BY created_at DESC").get())
+  const publishJobs = withDb((d) => d.prepare("SELECT COUNT(*) AS n FROM jobs WHERE kind = 'publish'").get().n)
+  record('A9b', 'Compose (LinkedIn): Copy & open copies the post and opens LinkedIn\'s post box; Mark as posted records it with its link; nothing published by the app',
+    linkedinText && liClip === linkedinText.trim() && liOpened === 'https://www.linkedin.com/feed/?shareActive=true'
+    && liRow?.status === 'published' && liRow.url === 'https://www.linkedin.com/feed/update/urn:li:activity:7400000000000000001/' && !!liRow.ai_suggestion_id && publishJobs === 0,
+    { liOpened, liRow, publishJobs })
+  await win.click('[data-option="x"]')
+  await win.fill('[data-compose-text="x"]', 'Fix the knowledge base before buying more tools.')
+  await win.locator('[data-compose-copy-open="x"]').click()
+  const xOpened = await until(async () => { const u = await app.evaluate(() => globalThis.opened.at(-1)); return /intent\/post/.test(u) ? u : null }, 5000)
+  await win.fill('[data-compose-link="x"]', 'https://example.com/not-x')
+  await win.click('[data-compose-mark-posted="x"]')
+  const xError = await win.textContent('[data-compose-error="x"]', { timeout: 5000 }).catch(() => '')
+  const xBefore = withDb((d) => d.prepare("SELECT COUNT(*) AS n FROM created_posts WHERE platform = 'x'").get().n)
+  await win.fill('[data-compose-link="x"]', '')
+  await win.click('[data-compose-mark-posted="x"]')
+  await win.locator('[data-compose-posted="x"]').waitFor({ timeout: 5000 })
+  const xPosted = await win.textContent('[data-compose-posted="x"]')
+  const xRow = withDb((d) => d.prepare("SELECT status, url, body FROM created_posts WHERE platform = 'x' ORDER BY created_at DESC").get())
+  record('A9c', 'Compose (X): opens X with the post filled in; a wrong link is refused; without a link it is recorded for Reports, not Analytics',
+    xOpened === `https://x.com/intent/post?text=${encodeURIComponent('Fix the knowledge base before buying more tools.')}` && /isn't a link to a post on X/.test(xError)
+    && xBefore === 0 && xRow?.status === 'published' && xRow.url === null && /not in Analytics/.test(xPosted), { xOpened, xError, xBefore, xRow })
+  await win.click('[data-option="linkedin"]')
+
   await win.click('[data-option="reddit"]')
   await win.locator('[data-ai-draft-toggle]:visible').click()
   await win.locator('[data-ai-brief]:visible').fill('How small teams keep support backlogs down')

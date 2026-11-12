@@ -9,7 +9,7 @@ import { useStore } from '../lib/store'
 const ACTION_LABEL: Record<string, string> = {
   app_setup: 'App set up', sign_up: 'Signed up', analytics_settings_changed: 'Changed analytics settings', sign_in: 'Signed in', sign_out: 'Signed out', password_changed: 'Changed password', password_reset: 'Password reset',
   user_created: 'Person added', user_updated: 'Person changed', project_created: 'Project created', project_updated: 'Project changed', project_ai_setup: 'Set up a project from a website',
-  project_deleted: 'Project deleted', ai_settings_changed: 'Changed AI settings', report_exported: 'Saved a report', discovery_run: 'Found posts', social_sign_in_opened: 'Opened social sign-in', social_sign_out: 'Signed out of a social account', comment_marked_posted: 'Posted a reply by hand', style_learned: 'Learned writing style', style_samples_added: 'Added writing samples', style_deleted: 'Deleted writing style',
+  project_deleted: 'Project deleted', ai_settings_changed: 'Changed AI settings', report_exported: 'Saved a report', discovery_run: 'Found posts', social_sign_in_opened: 'Opened social sign-in', social_sign_out: 'Signed out of a social account', comment_marked_posted: 'Posted a reply by hand', post_marked_posted: 'Posted a post by hand', style_learned: 'Learned writing style', style_samples_added: 'Added writing samples', style_deleted: 'Deleted writing style',
 }
 
 function JobBadge({ job }: { job: Job }) {

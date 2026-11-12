@@ -263,7 +263,7 @@ The renderer runs with `contextIsolation: true`, `sandbox: true` and
 | `discovered_posts` (+ `discovered_posts_fts`) | The inbox: found posts, cleaned text, counts, keyword matches, status (new / commented / dismissed). Full-text index for search. |
 | `comments` | Replies posted (or failed) on discovered posts, with the AI suggestion used and whether it was edited. |
 | `ai_suggestions`, `ai_usage` | Every AI draft version; every AI request's tokens and outcome (no text). |
-| `created_posts` | Posts published by the app (LinkedIn, X) and Reddit posts made in Chrome, with status. |
+| `created_posts` | LinkedIn and X posts marked posted (earlier: published by the app) and Reddit posts made in Chrome, with status. |
 | `engagement_targets`, `engagement_snapshots` | Each tracked post/comment with its latest numbers and next check; every reading that changed. `comments` also keeps each comment's own ID and link. |
 | `jobs` | Every automation job: kind, platform, arguments, status, timing, result or error. |
 | `social_accounts` | Last known connection state per platform. |
@@ -438,9 +438,12 @@ flowchart TD
 
 ### 10.6 Publishing a post
 
-- **LinkedIn / X:** Compose → `jobs:run` with `publish` → worker publishes and
-  verifies → `records.ts` saves it in `created_posts`. Edit and delete work the
-  same way.
+- **LinkedIn / X:** the app does not publish (T13). Compose → **Copy & open**
+  copies the post and opens the site's post box (`linkedin.com/feed/?shareActive=true`;
+  `x.com/intent/post?text=…`) → the person publishes → `compose:markPosted`
+  saves it in `created_posts` (with the post's link, if given, for analytics).
+  `publish` is no longer a job the window may start; edit and delete of posts
+  published earlier by the app remain.
 - **Reddit:** Compose → `reddit:openDraft` → `reddit-posts.ts` opens Google
   Chrome (no automation) at the submit page with the draft → the user posts →
   the app finds the post ID and confirms the status with Reddit.

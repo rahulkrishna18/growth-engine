@@ -1,10 +1,11 @@
-// LinkedIn and X posts published by the app (Reddit drafts: reddit-posts.ts).
-// Stored in created_posts, keyed by the post's link.
+// LinkedIn and X posts: published by the person with Copy & open and marked
+// posted (earlier, published by the app). Reddit drafts: reddit-posts.ts.
+// Stored in created_posts; the post's link, when known, keys it for analytics.
 import { randomUUID } from 'node:crypto'
 import type { Platform } from '@shared/types'
 import { stmt, type DB } from '../database'
 
-export function insertPublishedPost(db: DB, p: { userId: string | null; projectId: string | null; platform: Platform; body: string; url: string; ref?: string; aiSuggestionId?: string | null }, now = Date.now()): string {
+export function insertPublishedPost(db: DB, p: { userId: string | null; projectId: string | null; platform: Platform; body: string; url: string | null; ref?: string; aiSuggestionId?: string | null }, now = Date.now()): string {
   const id = randomUUID()
   stmt(db, `INSERT INTO created_posts (id, platform, status, body, url, external_ref, user_id, project_id, ai_suggestion_id, created_at, updated_at)
     VALUES (?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, p.platform, p.body, p.url, p.ref ?? null, p.userId, p.projectId, p.aiSuggestionId ?? null, now, now)

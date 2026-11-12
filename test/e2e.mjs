@@ -94,11 +94,11 @@ try {
   record('E5', 'Search while signed out is refused with a clear message', /not signed in|connect|rejected/i.test(searchError), searchError)
 
   const comment = await win.evaluate(() => window.jsd.jobs.run({ kind: 'comment', platform: 'linkedin', args: { url: 'https://www.linkedin.com/feed/update/urn:li:activity:1/', text: 'test, must not post' } }))
-  record('E6', 'Comment while signed out is refused (nothing typed)', !comment.ok && ['NOT_LOGGED_IN', 'PLATFORM_BLOCKED'].includes(comment.code), comment.error)
+  record('E6', 'The app never comments itself: a comment job is refused (replies are copied and posted by the person)', !comment.ok && comment.code === 'BAD_INPUT', comment.error)
   const publish = await win.evaluate(() => window.jsd.jobs.run({ kind: 'publish', platform: 'x', args: { text: 'test, must not post' } }))
-  record('E7', 'Publish while signed out is refused', !publish.ok && ['NOT_LOGGED_IN', 'PLATFORM_BLOCKED'].includes(publish.code), publish.error)
+  record('E7', 'The app never publishes itself: a publish job is refused (posts are copied and published by the person)', !publish.ok && publish.code === 'BAD_INPUT', publish.error)
   const redditPublish = await win.evaluate(() => window.jsd.jobs.run({ kind: 'publish', platform: 'reddit', args: { text: 'x' } }))
-  record('E8', 'Automated Reddit publishing does not exist (Reddit posts go through Chrome)', !redditPublish.ok && redditPublish.code === 'NOT_SUPPORTED', redditPublish.error)
+  record('E8', 'Automated Reddit publishing does not exist (Reddit posts go through Chrome)', !redditPublish.ok && redditPublish.code === 'BAD_INPUT', redditPublish.error)
   const notAllowed = await win.evaluate(() => window.jsd.jobs.run({ kind: 'verifyRedditPost', platform: 'reddit', args: {} }))
   record('E9', 'The UI cannot start internal jobs directly', !notAllowed.ok && notAllowed.code === 'BAD_INPUT', notAllowed.error)
 
@@ -183,7 +183,7 @@ try {
 
   await win.click('[data-nav="activity"]')
   const rows = await win.$$eval('[data-job]', (els) => els.map((e) => e.getAttribute('data-job')))
-  record('E17', 'Activity lists the jobs that ran', rows.includes('discover') && rows.includes('comment'), rows.slice(0, 8))
+  record('E17', 'Activity lists the jobs that ran (no comment or publish jobs: the app never posts)', rows.includes('discover') && !rows.includes('comment') && !rows.includes('publish'), rows.slice(0, 8))
 
   // Appearance: System / Light / Dark, applied app-wide and saved.
   await win.click('[data-nav="settings"]')

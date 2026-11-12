@@ -76,6 +76,9 @@ const api: JsdApi = {
     settings: () => call(IPC.analyticsSettings),
     saveSettings: (settings) => call(IPC.analyticsSaveSettings, settings),
   },
+  compose: {
+    markPosted: (input) => call(IPC.composeMarkPosted, input),
+  },
   style: {
     get: (platform) => call(IPC.styleGet, platform),
     learn: (platform, fromPlatform) => call(IPC.styleLearn, platform, fromPlatform),

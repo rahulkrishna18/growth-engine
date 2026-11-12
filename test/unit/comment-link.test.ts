@@ -1,7 +1,7 @@
 // A pasted link to our own comment (Mark as replied): its ID on each
 // platform, and links that are not a comment on that post refused.
 import { describe, expect, it } from 'vitest'
-import { commentFromLink } from '../../src/main/services/comment-link'
+import { commentFromLink, postFromLink } from '../../src/main/services/comment-link'
 
 describe('comment link', () => {
   it('X: a reply link gives x:<id>; the post itself and other sites are refused', () => {
@@ -33,5 +33,18 @@ describe('comment link', () => {
   it('refuses things that are not links', () => {
     expect(commentFromLink('x', '', 'not a link').ok).toBe(false)
     expect(commentFromLink('reddit', '', 'javascript:alert(1)').ok).toBe(false)
+  })
+})
+
+describe('post link (Mark as posted in Compose)', () => {
+  it('LinkedIn: feed and /posts/ links give the standard address with the post ID', () => {
+    expect(postFromLink('linkedin', 'https://www.linkedin.com/feed/update/urn:li:activity:7400000000000000001/?utm=x')).toEqual({ ok: true, value: 'https://www.linkedin.com/feed/update/urn:li:activity:7400000000000000001/' })
+    expect(postFromLink('linkedin', 'https://www.linkedin.com/posts/ada_title-words-ugcPost-7400000000000000002-AbCd')).toEqual({ ok: true, value: 'https://www.linkedin.com/feed/update/urn:li:ugcPost:7400000000000000002/' })
+    expect(postFromLink('linkedin', 'https://www.linkedin.com/in/ada/')).toMatchObject({ ok: false, error: expect.stringMatching(/Copy link to post/) })
+  })
+  it('X: a status link; other sites and pages are refused', () => {
+    expect(postFromLink('x', 'https://twitter.com/Ada/status/123?s=20')).toEqual({ ok: true, value: 'https://x.com/Ada/status/123' })
+    expect(postFromLink('x', 'https://x.com/Ada').ok).toBe(false)
+    expect(postFromLink('x', 'https://example.com/Ada/status/1').ok).toBe(false)
   })
 })
