@@ -155,13 +155,12 @@ try {
   const rTiles = await win.locator('[data-analytics-tiles] [data-tile-value]').allTextContents()
   record('N7', 'Platform filter on the day: only Reddit, totals follow (no reposts or views: N/A)', !!onlyReddit && rTiles.join('|') === '1|7|2|N/A|N/A', rTiles)
 
+  // Settings has no Analytics section; the Analytics screen in the sidebar is unchanged.
   await win.click('[data-nav="settings"]')
-  await win.waitForSelector('[data-analytics-settings]', { timeout: 5000 })
-  const automatic = await win.locator('[data-analytics-enabled]').count()
-  await win.fill('[data-analytics-limit="linkedinPerDay"]', '20')
-  await win.click('[data-analytics-save]')
-  const saved = await until(async () => withDb((d) => { const r = d.prepare("SELECT value FROM settings WHERE key = 'analytics'").get(); return r ? JSON.parse(r.value) : null }), 5000)
-  record('N8', 'Settings → Analytics: no automatic option; the daily limits are saved', automatic === 0 && saved?.linkedinPerDay === 20 && !('enabled' in saved), { automatic, saved })
+  await win.waitForSelector('[data-ai-settings]', { timeout: 5000 })
+  const section = await win.locator('[data-analytics-settings]').count()
+  const sidebar = await win.locator('[data-nav="analytics"]').count()
+  record('N8', 'Settings: no Analytics section; the Analytics menu stays in the sidebar', section === 0 && sidebar === 1, { section, sidebar })
 } catch (e) {
   record('N0', 'Test run', false, String(e?.stack || e).slice(0, 800))
 } finally {

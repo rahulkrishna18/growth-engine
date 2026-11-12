@@ -464,7 +464,7 @@ export interface AnalyticsDayEstimate {
     items: number      // posts and comments to check
     cost: number       // page loads (LinkedIn, X) or API requests (Reddit) they need
     used: number       // used today
-    limit: number      // per day (Settings → Analytics)
+    limit: number      // per day
   }>
 }
 

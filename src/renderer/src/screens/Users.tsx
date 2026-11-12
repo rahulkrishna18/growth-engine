@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { KeyRound, Power, UserPlus } from 'lucide-react'
+import { KeyRound, Power } from 'lucide-react'
 import type { PublicUser, Role } from '@shared/types'
 import { Badge, Button, Card, Field, Input, Notice, PageHeader, Select } from '../components/ui'
 import { timeAgo } from '../lib/format'
@@ -11,7 +11,6 @@ export function UsersScreen() {
   const { auth } = useStore()
   const me = auth!.user!
   const [users, setUsers] = useState<PublicUser[]>([])
-  const [adding, setAdding] = useState(false)
   const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
   const [resetFor, setResetFor] = useState<PublicUser | null>(null)
   const [newPassword, setNewPassword] = useState('')
@@ -34,9 +33,7 @@ export function UsersScreen() {
 
   return (
     <div>
-      <PageHeader title="Users" subtitle={`People who can sign in to this app on ${thisComputer}. Each sees their own projects and activity; administrators see everything.`}
-        actions={<Button icon={<UserPlus className="size-4" />} onClick={() => setAdding(true)} data-add-user>Add person</Button>} />
-      {adding && <AddUser onDone={(added) => { setAdding(false); if (added) { setMessage({ tone: 'ok', text: `${added.name} can now sign in.` }); load() } }} />}
+      <PageHeader title="Users" subtitle={`People who can sign in to this app on ${thisComputer}. New people join with Sign up on the start screen. Each sees their own projects and activity; administrators see everything.`} />
       {message && <div className="mb-4"><Notice tone={message.tone}>{message.text}</Notice></div>}
       {resetFor && (
         <Card className="mb-5">
@@ -81,33 +78,3 @@ export function UsersScreen() {
   )
 }
 
-function AddUser({ onDone }: { onDone(added: PublicUser | null): void }) {
-  const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [role, setRole] = useState<Role>('member')
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState('')
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    setBusy(true); setError('')
-    const r = await window.jsd.users.create({ name, email, password, role })
-    setBusy(false)
-    if (r.ok) onDone(r.value); else setError(r.error)
-  }
-  return (
-    <Card className="mb-5">
-      <form onSubmit={submit} className="grid gap-4" data-add-user-form>
-        <h2 className="text-[14px] font-semibold">Add a person</h2>
-        <div className="grid gap-4 md:grid-cols-2">
-          <Field label="Name"><Input value={name} onChange={(e) => setName(e.target.value)} required autoFocus data-name /></Field>
-          <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required data-email /></Field>
-          <Field label="First password" hint="tell them yourself; at least 8 characters"><Input type="text" value={password} onChange={(e) => setPassword(e.target.value)} required data-password /></Field>
-          <Field label="Role"><Select value={role} onChange={(e) => setRole(e.target.value as Role)} data-role><option value="member">Member</option><option value="admin">Administrator</option></Select></Field>
-        </div>
-        {error && <Notice tone="bad">{error}</Notice>}
-        <div className="flex justify-end gap-2"><Button variant="ghost" type="button" onClick={() => onDone(null)}>Cancel</Button><Button type="submit" busy={busy} data-submit>Add person</Button></div>
-      </form>
-    </Card>
-  )
-}

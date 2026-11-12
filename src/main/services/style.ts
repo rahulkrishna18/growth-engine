@@ -92,7 +92,7 @@ export async function learnStyle(user: PublicUser, platform: Platform, opts: { f
     if (opts.fromPlatform) {
       const a = accounts().list().find((s) => s.platform === platform)
       if (!a || a.state !== 'connected') return { ok: false, error: `Connect ${PLATFORM_LABEL[platform]} on the Accounts page first.` }
-      if (perDay(platform) - analyticsUsage(db(), platform, startOfDay(now)) < READ_COST[platform]) return { ok: false, error: `Today's ${PLATFORM_LABEL[platform]} reading limit is used up (Settings → Analytics). Try again tomorrow.` }
+      if (perDay(platform) - analyticsUsage(db(), platform, startOfDay(now)) < READ_COST[platform]) return { ok: false, error: `Today's ${PLATFORM_LABEL[platform]} reading limit is used up. Try again tomorrow.` }
       const r = await jobQueue().enqueue<{ items: { id: string; kind: 'post' | 'comment'; text: string; at: number | null }[]; used: number; seen?: Record<string, unknown> }>({
         kind: 'readHistory', platform, userId: user.id, label: `Read your ${PLATFORM_LABEL[platform]} posts for your writing style`, args: { perKind: STYLE_READ_PER_KIND },
       })

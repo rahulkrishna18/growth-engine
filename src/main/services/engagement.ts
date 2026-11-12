@@ -109,7 +109,7 @@ export async function refreshTarget(user: PublicUser, id: string): Promise<Resul
   const settings = analyticsSettings()
   const batch = pick(t.platform, [t], Number.MAX_SAFE_INTEGER)
   const left = perDay(settings, t.platform) - analyticsUsage(db(), t.platform, startOfDay(Date.now()))
-  if (batch.limit > left) return { ok: false, error: `Today's ${PLATFORM_LABEL[t.platform]} limit for analytics is used up (Settings → Analytics).` }
+  if (batch.limit > left) return { ok: false, error: `Today's ${PLATFORM_LABEL[t.platform]} limit for analytics is used up. It opens again tomorrow.` }
   markDueNow(db(), t.id)
   running.add(t.platform)
   try { const r = await collect(t.platform, batch, user.id); return r.ok ? { ok: true, value: undefined } : r } finally { running.delete(t.platform) }

@@ -208,13 +208,15 @@ try {
   record('P13', 'Find new posts: runs the project on its platforms and reports each result', /Not signed in to Reddit/.test(runs) && logged.some((r) => r.platform === 'reddit' && r.status === 'failure'), { runs: runs.slice(0, 120), logged })
 
   // ---- people and roles ----
+  // No "Add person" on the Users screen: people join with Sign up (here through the API, as an administrator would have).
   await win.click('[data-nav="users"]')
-  await win.click('[data-add-user]')
-  await win.fill('[data-add-user-form] [data-name]', 'Max Member')
-  await win.fill('[data-add-user-form] [data-email]', 'max@example.com')
-  await win.fill('[data-add-user-form] [data-password]', 'member pass 1')
-  await win.click('[data-add-user-form] [data-submit]')
-  record('P14', 'Administrator adds a member', await win.waitForSelector('[data-user-row="max@example.com"]', { timeout: 10000 }).then(() => true).catch(() => false))
+  await win.waitForSelector('[data-users-table]', { timeout: 10000 })
+  const addButton = await win.locator('[data-add-user]').count()
+  await win.evaluate(() => window.jsd.users.create({ name: 'Max Member', email: 'max@example.com', password: 'member pass 1', role: 'member' }))
+  await win.click('[data-nav="projects"]')
+  await win.click('[data-nav="users"]')
+  const listed = await win.waitForSelector('[data-user-row="max@example.com"]', { timeout: 10000 }).then(() => true).catch(() => false)
+  record('P14', 'Users: no "Add person"; a new member shows in the list', addButton === 0 && listed, { addButton, listed })
   const me = (await win.evaluate(() => window.jsd.auth.state())).user
   const demote = await win.evaluate((id) => window.jsd.users.update(id, { role: 'member' }), me.id)
   record('P15', 'The last active administrator cannot be demoted', !demote.ok && /at least one active administrator/.test(demote.error), demote.error)

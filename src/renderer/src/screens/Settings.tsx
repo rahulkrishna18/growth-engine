@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { FolderOpen, KeyRound, PenLine, PlugZap, RefreshCw, Sparkles, Stethoscope, Trash2 } from 'lucide-react'
-import { AI_MODELS, PLATFORMS, PLATFORM_LABEL, STYLE_MIN_SAMPLES, STYLE_READ_PER_KIND, STYLE_REFRESH_DAYS, type AiUsageWindow, type AnalyticsSettings, type Platform, type StyleProfileView, type SystemInfo } from '@shared/types'
+import { AI_MODELS, PLATFORMS, PLATFORM_LABEL, STYLE_MIN_SAMPLES, STYLE_READ_PER_KIND, STYLE_REFRESH_DAYS, type AiUsageWindow, type Platform, type StyleProfileView, type SystemInfo } from '@shared/types'
 import { ThemeSegmented } from '../components/ThemeControl'
 import { Badge, Button, Card, Input, Notice, PageHeader, PlatformMark, Segmented, Select, Textarea, cx } from '../components/ui'
 import { useStore } from '../lib/store'
@@ -42,7 +42,6 @@ export function Settings() {
       <AccountCard />
       <AiCard />
       <StyleCard />
-      <AnalyticsCard isAdmin={isAdmin} />
       <Card className="flex items-center justify-between gap-4">
         <div>
           <h2 className="text-[14px] font-semibold">Appearance</h2>
@@ -142,41 +141,6 @@ function AccountCard() {
 }
 
 // AI: status for everyone; key, model, test and usage for administrators.
-// Analytics collection: on/off and how many checks per day (administrators).
-function AnalyticsCard({ isAdmin }: { isAdmin: boolean }) {
-  const [s, setS] = useState<AnalyticsSettings | null>(null)
-  const [msg, setMsg] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
-  useEffect(() => { window.jsd.analytics.settings().then(setS).catch(() => setS(null)) }, [])
-  if (!s) return null
-  const save = async (): Promise<void> => {
-    const r = await window.jsd.analytics.saveSettings(s)
-    setMsg(r.ok ? { tone: 'ok', text: 'Saved.' } : { tone: 'bad', text: r.error })
-    if (r.ok) setS(r.value)
-  }
-  const field = (key: 'linkedinPerDay' | 'xPerDay' | 'redditPerDay', label: string, unit: string) => (
-    <label className="block"><span className="mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-400">{label}</span>
-      <div className="flex items-center gap-2">
-        <Input type="number" min={0} max={1000} value={s[key]} disabled={!isAdmin} onChange={(e) => setS({ ...s, [key]: Number(e.target.value) })} className="w-24" data-analytics-limit={key} />
-        <span className="text-[12px] text-zinc-500">{unit} a day</span>
-      </div>
-    </label>
-  )
-  return (
-    <Card data-analytics-settings>
-      <h2 className="mb-1 text-[14px] font-semibold">Analytics</h2>
-      <p className="mb-3 text-[12.5px] text-zinc-500">Likes, replies, reposts and views of your published posts and comments are read only when someone clicks Check on the Analytics screen (the posts and comments published on the chosen day), or Refresh now on one of them. Read-only; your own actions always go first, and each platform has a daily limit to stay gentle with your accounts.</p>
-      <div className="flex flex-wrap gap-4">
-        {field('linkedinPerDay', 'LinkedIn', 'posts')}
-        {field('xPerDay', 'X', 'posts')}
-        {field('redditPerDay', 'Reddit', 'posts')}
-      </div>
-      {isAdmin ? (
-        <div className="mt-3 flex items-center gap-3"><Button variant="secondary" onClick={save} data-analytics-save>Save</Button>{msg && <span className={msg.tone === 'ok' ? 'text-[12px] text-emerald-600 dark:text-emerald-400' : 'text-[12px] text-red-600 dark:text-red-400'}>{msg.text}</span>}</div>
-      ) : <p className="mt-3 text-[12px] text-zinc-500">An administrator can change these.</p>}
-    </Card>
-  )
-}
-
 function AiCard() {
   const { ai, reloadAi, auth } = useStore()
   const isAdmin = auth?.user?.role === 'admin'
