@@ -53,7 +53,7 @@ export function Accounts() {
           <h2 className="text-[15px] font-semibold">Welcome to Growth Engine</h2>
           <ol className="mt-2 list-decimal space-y-1 pl-5 text-[13px] text-zinc-600 dark:text-zinc-400">
             <li>Connect the platforms you use below. A sign-in window opens; sign in with your password. It closes by itself once you're in.</li>
-            <li>Create a <b>Project</b> with what to look for, then find conversations in its <b>Inbox</b> and reply from the app.</li>
+            <li>Create a <b>Project</b> with what to look for, then find conversations in its <b>Discovery</b> and reply from the app.</li>
             <li>Publish in <b>Compose</b>. Reddit posts open in Chrome for you to post.</li>
           </ol>
         </Card>

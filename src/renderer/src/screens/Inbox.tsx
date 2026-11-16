@@ -43,7 +43,7 @@ export function Inbox({ onOpenProjects }: { onOpenProjects(): void }) {
   if (!currentProject) {
     return (
       <div>
-        <PageHeader title="Inbox" subtitle="Posts your projects found, ready for a reply." />
+        <PageHeader title="Discovery" subtitle="Posts your projects found, ready for a reply." />
         <EmptyState icon={<FolderKanban className="size-6" />} title="Create a project to start">
           A project says what to look for on LinkedIn, Reddit and X. <button className="text-indigo-600 hover:underline" onClick={onOpenProjects}>Create one</button>.
         </EmptyState>

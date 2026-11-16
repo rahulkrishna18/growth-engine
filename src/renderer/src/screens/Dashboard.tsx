@@ -1,18 +1,18 @@
-// The last 30 days at a glance: what was posted, found and drafted, per day,
-// platform and project, and what is waiting in the inbox.
+// The last 30 days at a glance for the sidebar's project: what was posted,
+// found and drafted, per day and platform, and what is waiting in Discovery.
 import { useCallback, useEffect, useState } from 'react'
 import { BarChart3, Inbox as InboxIcon, RefreshCw, Sparkles } from 'lucide-react'
 import type { DashboardData } from '@shared/types'
 import { plural, problemsText } from '@shared/report-labels'
 import { ActionRow, ChartKey, DayChart, GroupBars, Tile, Trend } from '../components/ReportParts'
-import { Button, Card, EmptyState, Notice, PageHeader, Segmented, Select } from '../components/ui'
+import { Button, Card, EmptyState, Notice, PageHeader, Segmented } from '../components/ui'
 import { useStore } from '../lib/store'
 import { thisComputer } from '../lib/platform'
 
 export function Dashboard({ visible, onOpen }: { visible: boolean; onOpen(screen: 'inbox' | 'reports' | 'projects'): void }) {
-  const { projects, jobs, auth } = useStore()
+  const { projects, currentProject, jobs, auth } = useStore()
   const isAdmin = auth?.user?.role === 'admin'
-  const [projectId, setProjectId] = useState('')
+  const projectId = currentProject?.id ?? ''
   const [period, setPeriod] = useState<'7' | '30'>('7')
   const [data, setData] = useState<DashboardData | null>(null)
   const [error, setError] = useState('')
@@ -27,19 +27,14 @@ export function Dashboard({ visible, onOpen }: { visible: boolean; onOpen(screen
   // Fresh numbers whenever it is opened, and when a job finishes while it is open.
   const finished = jobs.filter((j) => j.status === 'succeeded' || j.status === 'failed').length
   useEffect(() => { if (visible) load() }, [visible, load, finished])
-  useEffect(() => { if (projectId && !projects.some((p) => p.id === projectId)) setProjectId('') }, [projects, projectId])
 
   const c = data ? (period === '7' ? data.last7 : data.last30) : null
   const handWritten = c ? Math.max(0, c.comments + c.posts - c.fromAi) : 0
   return (
     <div>
-      <PageHeader title="Dashboard" subtitle={isAdmin ? `The last 30 days, for everyone using the app on ${thisComputer}.` : 'Your last 30 days.'}
+      <PageHeader title="Dashboard" subtitle={`${currentProject ? `${currentProject.name}: the` : 'The'} last 30 days${isAdmin ? `, for everyone using the app on ${thisComputer}` : ''}.`}
         actions={
           <div className="flex items-center gap-2">
-            <Select value={projectId} onChange={(e) => setProjectId(e.target.value)} className="w-52" data-dashboard-project>
-              <option value="">All projects</option>
-              {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </Select>
             <Button variant="secondary" icon={<RefreshCw className="size-4" />} busy={busy} onClick={load} title="Refresh" />
           </div>
         } />
@@ -53,7 +48,7 @@ export function Dashboard({ visible, onOpen }: { visible: boolean; onOpen(screen
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" data-dashboard-tiles>
             <Tile label="Comments posted" value={c.comments} sub={period === '7' ? <Trend now={data.last7.comments} before={data.previous7.comments} /> : c.commentsFailed ? `${c.commentsFailed} failed` : 'none failed'} />
             <Tile label="Posts published" value={c.posts} sub={period === '7' ? <Trend now={data.last7.posts} before={data.previous7.posts} /> : `${c.edits} edited · ${c.deletes} deleted`} />
-            <Tile label="Posts found" value={c.found} sub={`${plural(data.waiting.newPosts, 'post')} waiting in the inbox`} />
+            <Tile label="Posts found" value={c.found} sub={`${plural(data.waiting.newPosts, 'post')} waiting in Discovery`} />
             <Tile label="From an AI draft" value={c.fromAi} sub={`${c.aiEdited} edited before posting · ${plural(c.aiRequests, 'AI request')}`} hint="Comments and posts that started as an AI draft" />
           </div>
           {problemsText(c) && (
@@ -95,12 +90,12 @@ export function Dashboard({ visible, onOpen }: { visible: boolean; onOpen(screen
               </div>
             </Card>
             <Card>
-              <h2 className="mb-1 flex items-center gap-2 text-[14px] font-semibold"><InboxIcon className="size-4 text-zinc-500" />Waiting in the inbox</h2>
+              <h2 className="mb-1 flex items-center gap-2 text-[14px] font-semibold"><InboxIcon className="size-4 text-zinc-500" />Waiting in Discovery</h2>
               <p className="text-[12.5px] text-zinc-500">{projectId ? 'This project' : 'Your projects'}: new posts nobody has replied to or dismissed yet.</p>
               <div className="mt-3 flex items-end gap-6">
                 <div><div className="text-[24px] font-semibold tabular-nums" data-waiting>{data.waiting.newPosts}</div><div className="text-[12px] text-zinc-500">new posts</div></div>
                 <div><div className="text-[24px] font-semibold tabular-nums">{data.waiting.withDraft}</div><div className="text-[12px] text-zinc-500">with an AI draft</div></div>
-                <Button variant="secondary" className="ml-auto" onClick={() => onOpen('inbox')}>Open the inbox</Button>
+                <Button variant="secondary" className="ml-auto" onClick={() => onOpen('inbox')}>Open Discovery</Button>
               </div>
             </Card>
           </div>
@@ -110,7 +105,7 @@ export function Dashboard({ visible, onOpen }: { visible: boolean; onOpen(screen
             {data.recent.length
               ? <div data-recent>{data.recent.map((r) => <ActionRow key={r.id} row={r} showPerson={isAdmin} />)}</div>
               : <EmptyState icon={<BarChart3 className="size-6" />} title="Nothing posted in the last 30 days">
-                  Replies from the inbox and posts from Compose show up here. {!projects.length && <button className="text-indigo-600 hover:underline" onClick={() => onOpen('projects')}>Create a project</button>}
+                  Replies from Discovery and posts from Compose show up here. {!projects.length && <button className="text-indigo-600 hover:underline" onClick={() => onOpen('projects')}>Create a project</button>}
                 </EmptyState>}
           </Card>
         </div>

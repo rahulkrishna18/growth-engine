@@ -42,7 +42,7 @@ export function Discover() {
 
   return (
     <div>
-      <PageHeader title="Quick search" subtitle="Search without saving the results. Suggest a reply or Why this post? keeps that one post in the current project's Inbox, so its AI drafts and your reply are tracked." />
+      <PageHeader title="Quick search" subtitle="Search without saving the results. Suggest a reply or Why this post? keeps that one post in the current project's Discovery, so its AI drafts and your reply are tracked." />
       <Card className="mb-6">
         <form onSubmit={(e) => { e.preventDefault(); search() }} className="grid gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -145,12 +145,12 @@ function PostCard({ post: found }: { post: FoundPost }) {
       <div className="mt-2"><Engagement platform={post.platform} counts={post.counts} /></div>
       {kept ? (
         <div className="-mx-5 -mb-5 mt-4" data-quick-kept>
-          <div className="border-t border-zinc-100 px-5 pt-3 text-[12px] text-zinc-500 dark:border-zinc-800">Saved to the {kept.project} Inbox, with its AI drafts and your reply.</div>
+          <div className="border-t border-zinc-100 px-5 pt-3 text-[12px] text-zinc-500 dark:border-zinc-800">Saved to the {kept.project} Discovery, with its AI drafts and your reply.</div>
           <ReplyPanel post={kept.post} start={kept.start} onStatus={setPostStatus} />
         </div>
       ) : <>
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button icon={<Sparkles className="size-4" />} busy={saving} disabled={!aiReady || !currentProject || saving} title={aiReady && currentProject ? `Draft a reply (keeps this post in the ${currentProject.name} Inbox)` : notReady} onClick={() => keep('suggest')} data-quick-suggest>Suggest a reply</Button>
+        <Button icon={<Sparkles className="size-4" />} busy={saving} disabled={!aiReady || !currentProject || saving} title={aiReady && currentProject ? `Draft a reply (keeps this post in the ${currentProject.name} Discovery)` : notReady} onClick={() => keep('suggest')} data-quick-suggest>Suggest a reply</Button>
         <Button variant="secondary" icon={<Lightbulb className="size-4" />} disabled={!aiReady || !currentProject || saving} title={aiReady && currentProject ? 'Why this post fits the project' : notReady} onClick={() => keep('why')} data-quick-why>Why this post?</Button>
         {currentProject && <span className="text-[12px] text-zinc-500">for {currentProject.name}</span>}
       </div>

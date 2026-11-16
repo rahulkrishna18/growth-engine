@@ -86,18 +86,21 @@ try {
     j.run('j3', 'publish', 'x', 'Publish', JSON.stringify({ text: 'tried' }), 'failed', D(-6, 9), D(-6, 9), 'Rate limited', ada, PA)
   })
   // Last 7 days, everyone: c1 c2 c3, cp1 cp3 cp4, j2 j3 = 8 actions; comments 2, posts 2.
+  // The dashboard shows the sidebar's project. Helpdesk Copilot: c1 c3, cp1, j2 j3 = 5 actions; comments 1, posts 1.
 
   // ---- dashboard ----
   await win.click('[data-nav="inbox"]')
+  await win.selectOption('[data-project-switcher]', PA)
   await win.click('[data-nav="dashboard"]')
-  const tiles = await until(async () => { const v = await win.locator('[data-dashboard-tiles] [data-tile-value]').allTextContents(); return v[0] === '2' ? v : null }, 10000)
+  const tiles = await until(async () => { const v = await win.locator('[data-dashboard-tiles] [data-tile-value]').allTextContents(); return v[0] === '1' ? v : null }, 10000)
   const recent = await win.locator('[data-recent] [data-action]').count()
   await win.locator('[data-recent] [data-action-toggle]').first().click()
   const detail = await win.locator('[data-recent] [data-action-detail]').first().textContent().catch(() => '')
-  record('R1', 'Dashboard is the first screen: 7-day counts, recent actions with their details', firstScreen && !!tiles && tiles[1] === '2' && recent === 8 && /Why1 the backlog post fits/.test(detail) && /Draft1/.test(detail), { tiles, recent })
+  const ownFilter = await win.locator('[data-dashboard-project]').count()
+  record('R1', "Dashboard is the first screen and follows the sidebar's project (no filter of its own): 7-day counts, recent actions with their details", firstScreen && !!tiles && tiles[1] === '1' && recent === 5 && ownFilter === 0 && /Why1 the backlog post fits/.test(detail) && /Draft1/.test(detail), { tiles, recent, ownFilter })
   const chartBars = await win.locator('[data-day-chart] rect.fill-indigo-500').count()
   const waiting = await win.textContent('[data-waiting]')
-  record('R2', 'Dashboard: daily chart and posts waiting in the inbox (administrator: every project)', chartBars >= 2 && waiting === '3', { chartBars, waiting })
+  record('R2', 'Dashboard: daily chart and posts waiting in Discovery for the sidebar project only (not Max Project)', chartBars >= 1 && waiting === '2', { chartBars, waiting })
 
   // ---- reports ----
   await win.click('[data-nav="reports"]')

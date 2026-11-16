@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Activity as ActivityIcon, BarChart3, FileBarChart, FolderKanban, Inbox as InboxIcon, LayoutDashboard, LogOut, Newspaper, Search, Settings as SettingsIcon, SquarePen, UserCog, Users } from 'lucide-react'
+import { Activity as ActivityIcon, BarChart3, FileBarChart, FolderKanban, Inbox as InboxIcon, LayoutDashboard, LogOut, Newspaper, Search, Settings as SettingsIcon, SquarePen, Users } from 'lucide-react'
 import { PLATFORMS, PLATFORM_LABEL, type NewsDraft } from '@shared/types'
 import { GrowthEngineLogo, GrowthEngineMark } from './components/Brand'
 import { ErrorBoundary } from './components/ErrorBoundary'
@@ -19,10 +19,9 @@ import { News } from './screens/News'
 import { Projects } from './screens/Projects'
 import { Reports } from './screens/Reports'
 import { Settings } from './screens/Settings'
-import { UsersScreen } from './screens/Users'
 import { OS, thisComputer } from './lib/platform'
 
-export type Screen = 'dashboard' | 'inbox' | 'projects' | 'compose' | 'news' | 'search' | 'analytics' | 'reports' | 'activity' | 'accounts' | 'users' | 'settings'
+export type Screen = 'dashboard' | 'inbox' | 'projects' | 'compose' | 'news' | 'search' | 'analytics' | 'reports' | 'activity' | 'accounts' | 'settings'
 
 export function App() {
   const { auth } = useStore()
@@ -41,7 +40,7 @@ function Shell() {
   const running = jobs.filter((j) => (j.status === 'running' || j.status === 'queued') && !j.background).length
   const nav: { id: Screen; label: string; icon: ReactNode; admin?: boolean }[] = [
     { id: 'dashboard', label: 'Dashboard', icon: <LayoutDashboard className="size-4" /> },
-    { id: 'inbox', label: 'Inbox', icon: <InboxIcon className="size-4" /> },
+    { id: 'inbox', label: 'Discovery', icon: <InboxIcon className="size-4" /> },
     { id: 'projects', label: 'Projects', icon: <FolderKanban className="size-4" /> },
     { id: 'compose', label: 'Compose', icon: <SquarePen className="size-4" /> },
     { id: 'news', label: 'News', icon: <Newspaper className="size-4" /> },
@@ -50,7 +49,6 @@ function Shell() {
     { id: 'reports', label: 'Reports', icon: <FileBarChart className="size-4" /> },
     { id: 'activity', label: 'Activity', icon: <ActivityIcon className="size-4" /> },
     { id: 'accounts', label: 'Accounts', icon: <Users className="size-4" /> },
-    { id: 'users', label: 'Users', icon: <UserCog className="size-4" />, admin: true },
     { id: 'settings', label: 'Settings', icon: <SettingsIcon className="size-4" /> },
   ]
   const signOut = async () => {
@@ -102,12 +100,11 @@ function Shell() {
           </div>
           <ThemeCycleButton />
           <div className="flex flex-col items-center gap-2 rounded-lg border border-zinc-200 bg-white px-1 py-2 min-[1180px]:flex-row min-[1180px]:px-2.5 dark:border-zinc-800 dark:bg-zinc-900" data-user-menu>
-            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" title={`${user.name} · ${user.role === 'admin' ? 'Administrator' : 'Member'}`}>
+            <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-indigo-100 text-[11px] font-semibold text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" title={user.name}>
               {user.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase()}
             </span>
             <div className="hidden min-w-0 flex-1 min-[1180px]:block">
               <div className="truncate text-[12.5px] font-medium" data-user-name>{user.name}</div>
-              <div className="text-[11px] text-zinc-500">{user.role === 'admin' ? 'Administrator' : 'Member'}</div>
             </div>
             <button title="Sign out" onClick={signOut} data-sign-out className="rounded-md p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"><LogOut className="size-4" /></button>
           </div>
@@ -126,8 +123,6 @@ function Shell() {
           <div hidden={screen !== 'reports'}><ErrorBoundary name="reports"><Reports visible={screen === 'reports'} /></ErrorBoundary></div>
           <div hidden={screen !== 'activity'}><ErrorBoundary name="activity"><Activity /></ErrorBoundary></div>
           <div hidden={screen !== 'accounts'}><ErrorBoundary name="accounts"><Accounts /></ErrorBoundary></div>
-          {/* Mounted only while open, so the list is always current. */}
-          {user.role === 'admin' && screen === 'users' && <ErrorBoundary name="users"><UsersScreen /></ErrorBoundary>}
           <div hidden={screen !== 'settings'}><ErrorBoundary name="settings"><Settings /></ErrorBoundary></div>
         </div>
       </main>

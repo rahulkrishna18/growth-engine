@@ -16,7 +16,7 @@ export function Projects({ onOpenInbox }: { onOpenInbox(): void }) {
         actions={<Button icon={<Plus className="size-4" />} onClick={() => setEditing('new')} data-new-project>New project</Button>} />
       {!projects.length && (
         <EmptyState icon={<FolderKanban className="size-6" />} title="No projects yet">
-          A project holds the search phrases and keywords for one product or topic. Its Inbox collects the posts it finds.
+          A project holds the search phrases and keywords for one product or topic. Its Discovery collects the posts it finds.
         </EmptyState>
       )}
       <div className="grid gap-4 md:grid-cols-2">
@@ -45,7 +45,7 @@ export function Projects({ onOpenInbox }: { onOpenInbox(): void }) {
             <div className="mt-4 flex items-center gap-2">
               <span className="mr-auto text-[11.5px] text-zinc-400">{p.stats.lastDiscoveryAt ? `Last found ${timeAgo(p.stats.lastDiscoveryAt)}` : 'Not run yet'}</span>
               <Button variant="ghost" icon={<Pencil className="size-4" />} onClick={() => setEditing(p)} data-edit-project>Edit</Button>
-              <Button variant="secondary" icon={<InboxIcon className="size-4" />} onClick={() => { setCurrentProject(p.id); onOpenInbox() }}>Open inbox</Button>
+              <Button variant="secondary" icon={<InboxIcon className="size-4" />} onClick={() => { setCurrentProject(p.id); onOpenInbox() }}>Open Discovery</Button>
             </div>
           </Card>
         ))}

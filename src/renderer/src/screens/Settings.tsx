@@ -125,7 +125,6 @@ function AccountCard() {
       <dl className="mb-4 grid grid-cols-[160px_1fr] gap-y-2 text-[13px]">
         <dt className="text-zinc-500">Name</dt><dd>{user.name}</dd>
         <dt className="text-zinc-500">Email</dt><dd className="selectable">{user.email}</dd>
-        <dt className="text-zinc-500">Role</dt><dd>{user.role === 'admin' ? 'Administrator' : 'Member'}</dd>
       </dl>
       <form onSubmit={change} className="grid gap-3 md:grid-cols-3" data-change-password>
         <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} placeholder="Current password" required />

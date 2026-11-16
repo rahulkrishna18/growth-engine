@@ -42,7 +42,8 @@ function WhyPost({ s, open, onToggle }: { s: ReplySuggestion; open: boolean; onT
   )
 }
 
-export function ReplyPanel({ post, onStatus, onReplied }: { post: DiscoveredPost; onStatus(status: DiscoveredPost['status']): void; onReplied?(post: DiscoveredPost): void }) {
+// start: opened from Quick search's Suggest a reply / Why this post?, so that one runs straight away.
+export function ReplyPanel({ post, start, onStatus, onReplied }: { post: DiscoveredPost; start?: 'suggest' | 'why'; onStatus(status: DiscoveredPost['status']): void; onReplied?(post: DiscoveredPost): void }) {
   const { ai, auth } = useStore()
   const aiReady = !!ai?.configured
   // Once a reply is posted the composer closes, so the same draft is not
@@ -80,6 +81,11 @@ export function ReplyPanel({ post, onStatus, onReplied }: { post: DiscoveredPost
     setBusy('')
     if (r.ok) { show(r.value); setVersions(null); if (openWhy) setWhyPostOpen(true) } else setError(r.error)
   }
+  // A draft is only made when the box is empty; a post kept earlier may already have one.
+  useEffect(() => {
+    if (start && aiReady && composing && !shown) suggest(start === 'why')
+    else if (start === 'why') setWhyPostOpen(true)
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const regenerate = async () => {
     setBusy('regenerate'); setError('')
     const r = await window.jsd.ai.regenerate(post.id, { promotion, angle })

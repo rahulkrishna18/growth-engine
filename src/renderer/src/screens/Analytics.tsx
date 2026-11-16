@@ -161,7 +161,7 @@ export function Analytics({ visible }: { visible: boolean }) {
                   ))}
                 </tbody>
               </table>
-            ) : <div className="px-5 pb-6 pt-2 text-[12.5px] text-zinc-500">Nothing published on {longDate(day)}. Comments you post from the Inbox and posts you publish from Compose appear here, on the day they were published.</div>}
+            ) : <div className="px-5 pb-6 pt-2 text-[12.5px] text-zinc-500">Nothing published on {longDate(day)}. Comments you post from Discovery and posts you publish from Compose appear here, on the day they were published.</div>}
           </Card>
 
         </>
