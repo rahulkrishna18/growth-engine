@@ -2,7 +2,7 @@
 import type {
   WriteLimitsStatus, AnalyticsCheckState, AnalyticsData, AnalyticsDayEstimate, AnalyticsItemDetail, AnalyticsQuery, AnalyticsSettings,
   AccountState, ActivityEntry, AiStatus, AuthState, DashboardData, FoundPost, Report, ReportFormat, ReportQuery, PostDraft, PostDraftRequest, PromotionRequest, RegenerateOptions, ReplySuggestion, DiscoveredPost, DiscoveryResult, Job, JobOutcome, JobRequest, LogLine, NewUserInput, Platform,
-  PickedDocument, PostPage, StyleProfileView, PostQuery, PostStatus, Project, ProjectInput, ProjectSetupProgress, ProjectSetupResult, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
+  NewsDraft, NewsRefreshResult, NewsState, PickedDocument, PostPage, StyleProfileView, PostQuery, PostStatus, Project, ProjectInput, ProjectSetupProgress, ProjectSetupResult, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
 } from './types'
 
 export const IPC = {
@@ -31,6 +31,13 @@ export const IPC = {
   postsSetStatus: 'posts:setStatus',
   postsMarkReplied: 'posts:markReplied',
   composeMarkPosted: 'compose:markPosted',
+  composeAddLink: 'compose:addLink',
+  newsState: 'news:state',
+  newsSuggestTopics: 'news:suggestTopics',
+  newsSetTopics: 'news:setTopics',
+  newsRefresh: 'news:refresh',
+  newsDismiss: 'news:dismiss',
+  newsDraft: 'news:draft',
   postsSaveFound: 'posts:saveFound',
   discoveryRun: 'discovery:run',
   aiStatus: 'ai:status',
@@ -202,6 +209,18 @@ export interface JsdApi {
   // link: the post's own link, optional, so analytics can track it.
   compose: {
     markPosted(input: { platform: Platform; text: string; projectId?: string; suggestionId?: string; link?: string }): Promise<Result<{ id: string; url: string | null }>>
+    // The post's link given afterwards (Compose, Analytics): tracked from the next Check.
+    addLink(postId: string, link: string): Promise<Result<{ url: string }>>
+  }
+  // News for a project (T05): Google News for its news topics, ranked by AI;
+  // only on Refresh (a refresh within 30 minutes reuses the last fetch).
+  news: {
+    state(projectId: string): Promise<Result<NewsState>>
+    suggestTopics(projectId: string): Promise<Result<NewsState>>        // one AI request
+    setTopics(projectId: string, topics: string[]): Promise<Result<NewsState>>
+    refresh(projectId: string): Promise<Result<NewsRefreshResult>>
+    dismiss(id: string): Promise<Result<NewsState>>
+    draft(id: string, platform: Platform): Promise<Result<NewsDraft>>   // a post about the story, for Compose
   }
   style: {
     get(platform: Platform): Promise<StyleProfileView>

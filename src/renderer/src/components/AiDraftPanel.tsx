@@ -1,12 +1,13 @@
 // "Draft with AI" for Compose: a brief in, an editable draft out, with the
 // claims to check before publishing. Nothing is published from here.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { ChevronDown, Sparkles } from 'lucide-react'
 import type { Platform, PostDraft, PostDraftRequest, PromotionRequest } from '@shared/types'
 import { useStore } from '../lib/store'
 import { Button, Card, Field, Input, Notice, Select, Textarea, cx } from './ui'
 
-export function AiDraftPanel({ platform, projectId, onDraft }: { platform: Platform; projectId: string; onDraft(draft: PostDraft): void }) {
+// incoming: a draft made elsewhere (News), shown with its notes and claims to check.
+export function AiDraftPanel({ platform, projectId, onDraft, incoming }: { platform: Platform; projectId: string; onDraft(draft: PostDraft): void; incoming?: PostDraft | null }) {
   const { ai, auth } = useStore()
   const [open, setOpen] = useState(false)
   const [brief, setBrief] = useState('')
@@ -18,6 +19,7 @@ export function AiDraftPanel({ platform, projectId, onDraft }: { platform: Platf
   const [error, setError] = useState('')
   const [last, setLast] = useState<PostDraft | null>(null)
   const ready = !!ai?.configured
+  useEffect(() => { if (incoming) { setLast(incoming); setOpen(true) } }, [incoming?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const draft = async () => {
     setBusy(true); setError('')

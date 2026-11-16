@@ -39,7 +39,8 @@ export function postExternalId(platform: Platform, url: string, ref: string | nu
 
 // Adds a target for every published post and posted comment that has none,
 // and keeps them in step (a comment's ID found later, a post deleted in the
-// app or removed by Reddit).
+// app or removed by Reddit). A LinkedIn or X post marked posted without a link
+// (Copy & open) is tracked once it is found among our posts on Check (T14).
 export function syncTargets(db: DB, now = Date.now()): number {
   let added = 0
   const insert = stmt(db, `INSERT OR IGNORE INTO engagement_targets (id, kind, ref_id, platform, user_id, project_id, external_id, page_url, published_at, state, note, next_check_at, created_at, updated_at)
@@ -47,8 +48,12 @@ export function syncTargets(db: DB, now = Date.now()): number {
   db.transaction(() => {
     const posts = db.prepare(`SELECT p.id, p.platform, p.status, p.url, p.external_ref, p.user_id, p.project_id, COALESCE(p.opened_at, p.created_at) AS at
       FROM created_posts p WHERE NOT EXISTS (SELECT 1 FROM engagement_targets t WHERE t.kind = 'post' AND t.ref_id = p.id)
-      AND ((p.platform IN ('linkedin', 'x') AND p.status = 'published' AND p.url IS NOT NULL) OR (p.platform = 'reddit' AND p.status IN ('submitted', 'live') AND p.external_ref LIKE 't3_%'))`).all() as { id: string; platform: Platform; status: string; url: string | null; external_ref: string | null; user_id: string | null; project_id: string | null; at: number }[]
+      AND ((p.platform IN ('linkedin', 'x') AND p.status = 'published') OR (p.platform = 'reddit' AND p.status IN ('submitted', 'live') AND p.external_ref LIKE 't3_%'))`).all() as { id: string; platform: Platform; status: string; url: string | null; external_ref: string | null; user_id: string | null; project_id: string | null; at: number }[]
     for (const p of posts) {
+      if (p.platform !== 'reddit' && !p.url) {
+        added += insert.run(randomUUID(), 'post', p.id, p.platform, p.user_id, p.project_id, '', '', p.at, 'active', LOOKING_FOR_POST, null, now, now).changes
+        continue
+      }
       const ext = postExternalId(p.platform, p.url || '', p.external_ref)
       const page = p.platform === 'reddit' ? (p.url || `https://www.reddit.com/comments/${ext.replace(/^t3_/, '')}/`) : (p.url || '')
       added += insert.run(randomUUID(), 'post', p.id, p.platform, p.user_id, p.project_id, ext, page, p.at, ext ? 'active' : 'untrackable', ext ? null : 'the post link has no ID', ext ? nextCheckAt(p.at, now) : null, now, now).changes
@@ -66,6 +71,35 @@ export function syncTargets(db: DB, now = Date.now()): number {
   })()
   return added
 }
+export const LOOKING_FOR_POST = 'no link yet: looked for among your latest posts on the next Check'
+
+// Posts published by hand that were found (or not) among our latest posts.
+export function setPostIdentity(db: DB, targetId: string, found: { url?: string; reason?: string }, now = Date.now()): void {
+  const t = stmt(db, 'SELECT ref_id, platform FROM engagement_targets WHERE id = ?').get(targetId) as { ref_id: string; platform: Platform } | undefined
+  if (!t) return
+  db.transaction(() => {
+    if (found.url) {
+      stmt(db, 'UPDATE created_posts SET url = ?, updated_at = ? WHERE id = ?').run(found.url, now, t.ref_id)
+      stmt(db, "UPDATE engagement_targets SET external_id = ?, page_url = ?, state = 'active', note = NULL, next_check_at = ?, updated_at = ? WHERE id = ?")
+        .run(postExternalId(t.platform, found.url, null), found.url, now, now, targetId)
+    } else {
+      stmt(db, "UPDATE engagement_targets SET state = 'untrackable', note = ?, next_check_at = NULL, updated_at = ? WHERE id = ?").run(found.reason || 'not found for sure', now, targetId)
+    }
+  })()
+}
+// A link given afterwards ("Add link"): tracked from now on, whatever the lookup said.
+export function addPostLink(db: DB, postId: string, url: string, now = Date.now()): void {
+  db.transaction(() => {
+    stmt(db, 'UPDATE created_posts SET url = ?, updated_at = ? WHERE id = ?').run(url, now, postId)
+    const t = stmt(db, "SELECT id FROM engagement_targets WHERE kind = 'post' AND ref_id = ?").get(postId) as { id: string } | undefined
+    if (t) setPostIdentity(db, t.id, { url }, now)
+  })()
+}
+// IDs of our posts already tracked on a platform, so a lookup never takes one of those.
+export function trackedPostIds(db: DB, platform: Platform): string[] {
+  return (db.prepare("SELECT external_id AS id FROM engagement_targets WHERE kind = 'post' AND platform = ? AND external_id != ''").all(platform) as { id: string }[]).map((r) => r.id)
+}
+
 // The page a comment's numbers are read from: X replies have their own page;
 // LinkedIn and Reddit comments are read on their post.
 const commentPage = (platform: Platform, postUrl: string, commentUrl: string | null): string => (platform === 'x' ? commentUrl || '' : postUrl)
@@ -154,7 +188,7 @@ export function recordCheck(db: DB, targetId: string, r: CheckResult, now = Date
 // Page checks (LinkedIn, X) or API requests (Reddit) used since `since`, from
 // the job history (analytics, and reading our history for the writing style). A failed job counts its whole allowance.
 export function analyticsUsage(db: DB, platform: Platform, since: number): number {
-  const rows = db.prepare(`SELECT status, args, result FROM jobs WHERE platform = ? AND kind IN ('engagement', 'findComment', 'readHistory') AND created_at >= ? AND status IN ('running', 'succeeded', 'failed')`).all(platform, since) as { status: string; args: string; result: string | null }[]
+  const rows = db.prepare(`SELECT status, args, result FROM jobs WHERE platform = ? AND kind IN ('engagement', 'findComment', 'readHistory', 'findPosts') AND created_at >= ? AND status IN ('running', 'succeeded', 'failed')`).all(platform, since) as { status: string; args: string; result: string | null }[]
   return rows.reduce((n, r) => {
     const used = fromJson<{ used?: number }>(r.result, {}).used
     return n + (typeof used === 'number' ? used : Number(fromJson<{ limit?: number }>(r.args, {}).limit) || 1)
@@ -215,22 +249,27 @@ export function pick(platform: Platform, due: TargetRow[], budget: number): { ta
 // One day's manual check: what was published in [from, to) that this person
 // may see (userId null: everyone's). Older comments without an ID are looked
 // up first; items read less than `freshMs` ago are left alone.
-export interface DayPlan { find: { targetId: string; postUrl: string; text: string; before: number }[]; read: TargetRow[]; fresh: number }
+export interface DayPlan { find: { targetId: string; postUrl: string; text: string; before: number }[]; findPosts: { targetId: string; text: string; before: number }[]; read: TargetRow[]; fresh: number }
 export function planDay(db: DB, q: { from: number; to: number; userId: string | null; now: number; freshMs: number }): Record<Platform, DayPlan> {
-  const plan = { linkedin: { find: [], read: [], fresh: 0 }, reddit: { find: [], read: [], fresh: 0 }, x: { find: [], read: [], fresh: 0 } } as Record<Platform, DayPlan>
-  const rows = db.prepare(`SELECT t.*, c.text AS c_text, c.post_url AS c_post_url, c.id_source AS c_id_source FROM engagement_targets t
+  const plan = { linkedin: { find: [], findPosts: [], read: [], fresh: 0 }, reddit: { find: [], findPosts: [], read: [], fresh: 0 }, x: { find: [], findPosts: [], read: [], fresh: 0 } } as Record<Platform, DayPlan>
+  const rows = db.prepare(`SELECT t.*, c.text AS c_text, c.post_url AS c_post_url, c.id_source AS c_id_source, cp.body AS p_body FROM engagement_targets t
     LEFT JOIN comments c ON t.kind = 'comment' AND c.id = t.ref_id
-    WHERE t.published_at >= ? AND t.published_at < ? AND (? IS NULL OR t.user_id = ?) ORDER BY t.published_at`).all(q.from, q.to, q.userId, q.userId) as (TargetRow & { c_text: string | null; c_post_url: string | null; c_id_source: string | null })[]
+    LEFT JOIN created_posts cp ON t.kind = 'post' AND cp.id = t.ref_id
+    WHERE t.published_at >= ? AND t.published_at < ? AND (? IS NULL OR t.user_id = ?) ORDER BY t.published_at`).all(q.from, q.to, q.userId, q.userId) as (TargetRow & { c_text: string | null; c_post_url: string | null; c_id_source: string | null; p_body: string | null })[]
   for (const row of rows) {
     const p = plan[row.platform]
     if (row.state === 'gone' || row.state === 'untrackable') continue
+    if (row.kind === 'post' && !row.external_id && row.platform !== 'reddit') {
+      if (row.p_body) p.findPosts.push({ targetId: row.id, text: row.p_body, before: row.published_at })
+      continue
+    }
     if (row.kind === 'comment' && !row.external_id) {
       if (!row.c_id_source && row.c_post_url && row.c_text) p.find.push({ targetId: row.id, postUrl: row.c_post_url, text: row.c_text, before: row.published_at })
       continue
     }
     if (!row.external_id || !row.page_url) continue
     if (q.freshMs && row.metrics_at !== null && q.now - row.metrics_at < q.freshMs) { p.fresh += 1; continue }
-    const { c_text: _t, c_post_url: _u, c_id_source: _s, ...target } = row
+    const { c_text: _t, c_post_url: _u, c_id_source: _s, p_body: _b, ...target } = row
     p.read.push(target as TargetRow)
   }
   return plan

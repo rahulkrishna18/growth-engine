@@ -4,7 +4,7 @@
 // Never edit a released migration; add a new one.
 import type { DB } from './database'
 import { importLegacyJson, type LegacyImportResult } from './legacy-import'
-import { SQL_001_CORE, SQL_003_USERS, SQL_004_PROJECTS, SQL_005_AI, SQL_006_ANALYTICS, SQL_007_STYLE } from './schema'
+import { SQL_001_CORE, SQL_003_USERS, SQL_004_PROJECTS, SQL_005_AI, SQL_006_ANALYTICS, SQL_007_STYLE, SQL_008_NEWS } from './schema'
 
 export interface MigrationContext {
   dataDir: string                      // <userData>/data (legacy JSON files live here)
@@ -20,6 +20,7 @@ export const MIGRATIONS: Migration[] = [
   { version: 5, name: 'AI suggestions and usage', up: (db) => db.exec(SQL_005_AI) },
   { version: 6, name: 'analytics: comment IDs, engagement targets and snapshots', up: (db) => db.exec(SQL_006_ANALYTICS) },
   { version: 7, name: 'writing style: profiles and samples', up: (db) => db.exec(SQL_007_STYLE) },
+  { version: 8, name: 'news: topics per project and stories', up: (db) => db.exec(SQL_008_NEWS) },
 ]
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version
 

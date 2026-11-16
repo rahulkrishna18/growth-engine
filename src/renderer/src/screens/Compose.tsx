@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Check, ClipboardCopy, ExternalLink, Globe } from 'lucide-react'
-import { PLATFORMS, PLATFORM_LABEL, type Platform, type WriteLimitState } from '@shared/types'
+import { PLATFORMS, PLATFORM_LABEL, type NewsDraft, type Platform, type WriteLimitState } from '@shared/types'
 import { AiDraftPanel } from '../components/AiDraftPanel'
 import { RedditPostCard } from '../components/RedditPostCard'
 import { StyleRefreshReminder } from '../components/StyleRefreshReminder'
@@ -10,12 +10,15 @@ import { useStore } from '../lib/store'
 
 const X_LIMIT = 280
 
-export function Compose() {
+// incoming: a post drafted on the News screen (its platform and project are chosen here).
+export function Compose({ incoming }: { incoming?: NewsDraft | null }) {
   const [platform, setPlatform] = useState<Platform>('linkedin')
   const { projects, currentProject } = useStore()
   // Posts count towards a project (reports); defaults to the current one.
   const [projectId, setProjectId] = useState<string>('')
   useEffect(() => { setProjectId(currentProject?.id || '') }, [currentProject?.id])
+  useEffect(() => { if (incoming) { setPlatform(incoming.platform); setProjectId(incoming.projectId) } }, [incoming?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const forThis = (p: Platform): NewsDraft | null => (incoming && incoming.platform === p ? incoming : null)
   return (
     <div>
       <PageHeader title="Compose" subtitle="Write posts here, then publish them yourself: LinkedIn and X open with your post copied (Copy & open); Reddit opens as a draft in Chrome." />
@@ -31,9 +34,9 @@ export function Compose() {
           {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </Select>
       </div>
-      <div hidden={platform !== 'linkedin'}><CopyOpenComposer platform="linkedin" projectId={projectId} /></div>
-      <div hidden={platform !== 'x'}><CopyOpenComposer platform="x" projectId={projectId} /></div>
-      <div hidden={platform !== 'reddit'}><RedditComposer projectId={projectId} /></div>
+      <div hidden={platform !== 'linkedin'}><CopyOpenComposer platform="linkedin" projectId={projectId} incoming={forThis('linkedin')} /></div>
+      <div hidden={platform !== 'x'}><CopyOpenComposer platform="x" projectId={projectId} incoming={forThis('x')} /></div>
+      <div hidden={platform !== 'reddit'}><RedditComposer projectId={projectId} incoming={forThis('reddit')} /></div>
     </div>
   )
 }
@@ -56,16 +59,28 @@ const NEW_POST_URL: Record<'linkedin' | 'x', (text: string) => string> = {
 // LinkedIn and X: nothing is published by the app. "Copy & open" copies the
 // post and opens the site's post box in the browser; the person publishes it
 // there, then marks it posted here (with its link, if they want it in Analytics).
-function CopyOpenComposer({ platform, projectId }: { platform: 'linkedin' | 'x'; projectId: string }) {
+// The story a news draft is about, above the editor.
+function FromNews({ draft }: { draft: NewsDraft }) {
+  return (
+    <div className="mb-4" data-compose-from-news>
+      <Notice tone="neutral">From the news: <b>{draft.newsTitle}</b>{draft.newsOutlet ? ` (${draft.newsOutlet})` : ''}. Check the article before you publish; the claims to check are listed under Draft with AI.</Notice>
+    </div>
+  )
+}
+
+function CopyOpenComposer({ platform, projectId, incoming }: { platform: 'linkedin' | 'x'; projectId: string; incoming: NewsDraft | null }) {
   const [text, setText] = useState('')
   const [draftId, setDraftId] = useState('') // the AI draft the text started from, if any
   const [copied, setCopied] = useState('')   // the text copied and opened, until marked posted or not
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [posted, setPosted] = useState<{ text: string; url: string | null } | null>(null)
+  const [posted, setPosted] = useState<{ id: string; text: string; url: string | null } | null>(null)
+  const [laterLink, setLaterLink] = useState('')   // "Add link" on the posted card
   const label = PLATFORM_LABEL[platform]
   const over = platform === 'x' && text.length > X_LIMIT
+  const [from, setFrom] = useState<NewsDraft | null>(null)
+  useEffect(() => { if (incoming) { setText(incoming.body); setDraftId(incoming.id); setFrom(incoming); setCopied(''); setPosted(null) } }, [incoming?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const copyOpen = async () => {
     const body = text.trim()
@@ -79,13 +94,14 @@ function CopyOpenComposer({ platform, projectId }: { platform: 'linkedin' | 'x';
     const r = await window.jsd.compose.markPosted({ platform, text: copied, projectId: projectId || undefined, suggestionId: draftId || undefined, link: link.trim() || undefined })
     setBusy(false)
     if (!r.ok) { setError(r.error); return }
-    setPosted({ text: copied, url: r.value.url }); setCopied(''); setLink(''); setText(''); setDraftId('')
+    setPosted({ id: r.value.id, text: copied, url: r.value.url }); setCopied(''); setLink(''); setText(''); setDraftId(''); setFrom(null); setLaterLink('')
   }
 
   return (
     <div className="grid gap-5">
-      <AiDraftPanel platform={platform} projectId={projectId} onDraft={(d) => { setText(d.body); setDraftId(d.id) }} />
+      <AiDraftPanel platform={platform} projectId={projectId} incoming={incoming} onDraft={(d) => { setText(d.body); setDraftId(d.id); setFrom(null) }} />
       <Card>
+        {from && <FromNews draft={from} />}
         <Field label="Post" hint={platform === 'x' ? <span className={over ? 'text-red-500' : ''}>{text.length}/{X_LIMIT}</span> : `${text.length} characters`}>
           <Textarea rows={7} value={text} onChange={(e) => setText(e.target.value)} placeholder={`What do you want to share on ${label}?`} data-compose-text={platform} />
         </Field>
@@ -107,18 +123,27 @@ function CopyOpenComposer({ platform, projectId }: { platform: 'linkedin' | 'x';
       {error && <div data-compose-error={platform}><Notice tone="bad">{error}</Notice></div>}
       {posted && (
         <Card data-compose-posted={platform}>
-          <div className="flex items-center gap-2"><Badge tone="ok">Marked as posted</Badge>{!posted.url && <span className="text-[12px] text-zinc-500">No link given, so it is in Reports but not in Analytics.</span>}</div>
+          <div className="flex items-center gap-2"><Badge tone="ok">Marked as posted</Badge>{!posted.url && <span className="text-[12px] text-zinc-500">No link given: Analytics looks for it among your latest {label} posts on the next Check, or add the link now.</span>}</div>
           <p className="selectable mt-3 whitespace-pre-wrap text-[13px] text-zinc-700 dark:text-zinc-300">{posted.text}</p>
-          {posted.url && <div className="mt-4 flex flex-wrap gap-2">
+          {posted.url ? <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="secondary" icon={<ExternalLink className="size-4" />} onClick={() => window.jsd.system.openExternal(posted.url!)}>Open</Button>
-          </div>}
+          </div> : (
+            <form className="mt-4 flex flex-wrap items-center gap-2" onSubmit={async (e) => {
+              e.preventDefault(); setError('')
+              const r = await window.jsd.compose.addLink(posted.id, laterLink)
+              if (r.ok) { setPosted({ ...posted, url: r.value.url }); setLaterLink('') } else setError(r.error)
+            }}>
+              <Input value={laterLink} onChange={(e) => setLaterLink(e.target.value)} placeholder={platform === 'linkedin' ? 'Link to your post (··· → Copy link to post)' : 'Link to your post (Share → Copy link)'} className="min-w-[280px] flex-1" data-compose-later-link={platform} />
+              <Button variant="secondary" type="submit" disabled={!laterLink.trim()} data-compose-add-link={platform}>Add link</Button>
+            </form>
+          )}
         </Card>
       )}
     </div>
   )
 }
 
-function RedditComposer({ projectId }: { projectId: string }) {
+function RedditComposer({ projectId, incoming }: { projectId: string; incoming: NewsDraft | null }) {
   const { reddit, writeLimits } = useStore()
   const postLimit = limitOf(writeLimits, 'reddit', 'post')
   const blocked = blockedText(postLimit, 'reddit', 'post')
@@ -131,6 +156,8 @@ function RedditComposer({ projectId }: { projectId: string }) {
   const [error, setError] = useState('')
   const open = reddit.find((p) => p.status === 'draft_open')
   const recent = reddit.filter((p) => p !== open).slice(0, 5)
+  const [from, setFrom] = useState<NewsDraft | null>(null)
+  useEffect(() => { if (incoming) { setTitle(incoming.title); setText(incoming.body); setDraftId(incoming.id); setFrom(incoming) } }, [incoming?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const openDraft = async () => {
     setBusy(true); setError('')
@@ -141,8 +168,9 @@ function RedditComposer({ projectId }: { projectId: string }) {
 
   return (
     <div className="grid gap-5">
-      <AiDraftPanel platform="reddit" projectId={projectId} onDraft={(d) => { setTitle(d.title); setText(d.body); setDraftId(d.id) }} />
+      <AiDraftPanel platform="reddit" projectId={projectId} incoming={incoming} onDraft={(d) => { setTitle(d.title); setText(d.body); setDraftId(d.id); setFrom(null) }} />
       <Card>
+        {from && <FromNews draft={from} />}
         <div className="grid gap-4 md:grid-cols-[1fr_1fr]">
           <Field label="Subreddit"><div className="flex items-center gap-1.5"><span className="text-zinc-400">r/</span><Input value={subreddit} onChange={(e) => setSubreddit(e.target.value.replace(/^\/?r\//i, ''))} placeholder="subreddit" data-reddit-subreddit /></div></Field>
           <Field label="Flair" hint="optional · you choose it in Reddit"><Input value={flair} onChange={(e) => setFlair(e.target.value)} /></Field>

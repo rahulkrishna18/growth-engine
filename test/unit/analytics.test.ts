@@ -9,7 +9,7 @@ import type { AnalyticsLimitsStatus, PublicUser } from '@shared/types'
 import { startOfDay } from '@shared/report-labels'
 import { closeDatabase, db, initDatabase } from '../../src/main/db'
 import {
-  analyticsUsage, commentsNeedingId, dueTargets, getTarget, nextCheckAt, otherCommentIds, pick, planDay, recordCheck, setCommentIdentity, syncCommentText, syncTargets, type TargetRow,
+  addPostLink, analyticsUsage, commentsNeedingId, dueTargets, getTarget, nextCheckAt, otherCommentIds, pick, planDay, recordCheck, setCommentIdentity, setPostIdentity, syncCommentText, syncTargets, trackedPostIds, type TargetRow,
 } from '../../src/main/db/repos/engagement'
 import { findUserByEmail, insertUser, toPublicUser } from '../../src/main/db/repos/users'
 import { buildAnalytics, dailyGains } from '../../src/main/services/analytics'
@@ -203,5 +203,26 @@ describe('a reply posted by hand and edited on the site', () => {
     expect(syncCommentText(db(), 'c3', 'Nice,  and thanks')).toBe(false)     // same words and spacing: no change
     syncCommentText(db(), 'c3', 'Nice')
     expect(db().prepare("SELECT edited FROM comments WHERE id = 'c3'").get()).toEqual({ edited: 0 })
+  })
+})
+
+describe('posts published by hand (Copy & open) without a link', () => {
+  it('are tracked once found: looked for on Check, then read by their ID; not found means untrackable; a link added later tracks it', () => {
+    const post = db().prepare(`INSERT INTO created_posts (id, platform, status, body, url, user_id, project_id, created_at, updated_at) VALUES (?, ?, 'published', ?, NULL, 'ada', 'pa', ?, ?)`)
+    post.run('h1', 'linkedin', 'A post published by hand on LinkedIn.', NOW - H, NOW)
+    post.run('h2', 'x', 'A post published by hand on X.', NOW - H, NOW)
+    syncTargets(db(), NOW)
+    expect(target('post', 'h1')).toMatchObject({ external_id: '', page_url: '', state: 'active', note: expect.stringMatching(/no link yet/) })
+    const plan = planDay(db(), { from: startOfDay(NOW), to: startOfDay(NOW, 1), userId: null, now: NOW, freshMs: 0 })
+    expect(plan.linkedin.findPosts).toEqual([{ targetId: target('post', 'h1').id, text: 'A post published by hand on LinkedIn.', before: NOW - H }])
+    expect(plan.linkedin.read.some((t) => t.ref_id === 'h1')).toBe(false)
+    expect(trackedPostIds(db(), 'linkedin')).toContain('urn:li:activity:111')            // li1, so a lookup never takes it
+    setPostIdentity(db(), target('post', 'h1').id, { url: 'https://www.linkedin.com/feed/update/urn:li:activity:777/' }, NOW)
+    expect(target('post', 'h1')).toMatchObject({ external_id: 'urn:li:activity:777', page_url: 'https://www.linkedin.com/feed/update/urn:li:activity:777/', state: 'active', note: null, next_check_at: NOW })
+    expect(db().prepare("SELECT url FROM created_posts WHERE id = 'h1'").get()).toEqual({ url: 'https://www.linkedin.com/feed/update/urn:li:activity:777/' })
+    setPostIdentity(db(), target('post', 'h2').id, { reason: 'not found among your latest posts' }, NOW)
+    expect(target('post', 'h2')).toMatchObject({ state: 'untrackable', note: 'not found among your latest posts' })
+    addPostLink(db(), 'h2', 'https://x.com/me/status/888', NOW)
+    expect(target('post', 'h2')).toMatchObject({ external_id: 'x:888', state: 'active', note: null })
   })
 })

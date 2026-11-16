@@ -15,7 +15,9 @@ import { listUsers as listUserRows } from './db/repos/users'
 import { accounts } from './services/accounts'
 import { commentFromLink, postFromLink } from './services/comment-link'
 import { insertPublishedPost } from './db/repos/created-posts'
+import { addPostLink } from './db/repos/engagement'
 import { pickDocuments } from './services/documents'
+import { dismissNews, draftFromNews, newsState, refreshNews, saveNewsTopics, suggestNewsTopics } from './services/news'
 import { addPastedSamples, learnStyle, removeStyle, snoozeStyleRefresh, styleView, updateStyle } from './services/style'
 import { getTheme, setTheme } from './services/appearance'
 import { AuthError, authState, changeOwnPassword, currentUser, onAuthChange, requireAdmin, requireUser, setupAdmin, signIn, signOut, signUp } from './services/auth'
@@ -171,6 +173,15 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     logActivity(db(), { userId: u.id, userName: u.name, projectId: input.projectId || undefined, platform, action: 'post_marked_posted', entityType: 'post', entityId: id })
     return { ok: true, value: { id, url: link?.ok ? link.value : null } }
   })
+  handle(IPC.composeAddLink, (u, postId: string, link: string) => {
+    const row = db().prepare("SELECT platform, user_id FROM created_posts WHERE id = ? AND platform IN ('linkedin', 'x')").get(String(postId)) as { platform: Platform; user_id: string | null } | undefined
+    if (!row || (u.role !== 'admin' && row.user_id !== u.id)) return { ok: false, error: 'That post does not exist or is not yours.' }
+    const url = postFromLink(row.platform, String(link || ''))
+    if (!url.ok) return url
+    addPostLink(db(), String(postId), url.value)
+    logActivity(db(), { userId: u.id, userName: u.name, platform: row.platform, action: 'post_link_added', entityType: 'post', entityId: String(postId) })
+    return { ok: true, value: { url: url.value } }
+  })
   handle(IPC.postsSaveFound, (u, projectId: string, post: FoundPost) => saveFoundPost(u, String(projectId), (post || {}) as never))
   handle(IPC.discoveryRun, (u, projectId: string, platforms?: Platform[]) => discoverProject(u, String(projectId), Array.isArray(platforms) ? platforms.filter(isPlatform) : undefined))
 
@@ -215,6 +226,14 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   })
   handle(IPC.dashboardGet, (u, projectId: string | null) => buildDashboard(db(), u, projectId ? String(projectId) : null))
   // ---- analytics (members: their own; administrators: everyone's) ----
+  // ---- news (T05) ----
+  handle(IPC.newsState, (u, projectId: string) => newsState(u, String(projectId)))
+  handle(IPC.newsSuggestTopics, (u, projectId: string) => suggestNewsTopics(u, String(projectId)))
+  handle(IPC.newsSetTopics, (u, projectId: string, topics: string[]) => saveNewsTopics(u, String(projectId), topics))
+  handle(IPC.newsRefresh, (u, projectId: string) => refreshNews(u, String(projectId)))
+  handle(IPC.newsDismiss, (u, id: string) => dismissNews(u, String(id)))
+  handle(IPC.newsDraft, (u, id: string, platform: Platform) => (isPlatform(platform) ? draftFromNews(u, String(id), platform) : { ok: false, error: 'Choose a platform.' }))
+
   // ---- writing style (T07) ----
   handle(IPC.styleGet, (_u, platform: Platform) => (isPlatform(platform) ? styleView(platform) : null))
   handle(IPC.styleLearn, (u, platform: Platform, fromPlatform?: boolean) => learnStyle(u, platform, { fromPlatform: !!fromPlatform }))

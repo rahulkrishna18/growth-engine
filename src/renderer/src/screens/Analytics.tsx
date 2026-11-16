@@ -265,6 +265,7 @@ function ItemRows({ item, open, onToggle }: { item: EngagementItem; open: boolea
             <PlatformMark platform={item.platform} size="sm" />
             <Badge tone="neutral" icon={false}>{item.kind === 'post' ? 'Post' : 'Comment'}</Badge>
             {item.state !== 'active' && <Badge tone={state.tone} icon={false}>{state.text}</Badge>}
+            {item.state === 'active' && item.needsLink && <Badge tone="neutral" icon={false}>Looking for it on the next Check</Badge>}
             <span className="truncate text-zinc-500">{item.projectName} · {new Date(item.publishedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}{item.userName ? ` · ${item.userName}` : ''}</span>
           </div>
           <div className="mt-1 line-clamp-2 text-zinc-800 dark:text-zinc-200">{item.text}</div>
@@ -297,14 +298,15 @@ function ItemDetail({ item }: { item: EngagementItem }) {
   return (
     <div className="grid gap-3" data-analytics-detail>
       <div className="flex flex-wrap items-center gap-2 text-[12px]">
-        <Button variant="secondary" icon={<ExternalLink className="size-4" />} onClick={() => window.jsd.system.openExternal(item.url)}>Open</Button>
-        {item.state === 'active' && <Button variant="secondary" icon={<RefreshCw className="size-4" />} busy={busy} onClick={refresh} data-analytics-refresh>Refresh now</Button>}
+        {item.url && <Button variant="secondary" icon={<ExternalLink className="size-4" />} onClick={() => window.jsd.system.openExternal(item.url)}>Open</Button>}
+        {item.state === 'active' && !item.needsLink && <Button variant="secondary" icon={<RefreshCw className="size-4" />} busy={busy} onClick={refresh} data-analytics-refresh>Refresh now</Button>}
         <span className="text-zinc-500">
           {item.state === 'active' ? `${item.checks} ${item.checks === 1 ? 'check' : 'checks'}${item.nextCheckAt ? ` · next ${new Date(item.nextCheckAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : item.note || STATE[item.state].text}
         </span>
         {message && <span className={message.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>{message.text}</span>}
         {item.state === 'active' && item.note && <span className="text-amber-600 dark:text-amber-400">Last check: {item.note}</span>}
       </div>
+      {item.needsLink && item.postId && <AddPostLink postId={item.postId} platform={item.platform} onAdded={load} />}
       {(extra.length > 0 || reactions.length > 0) && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-zinc-600 dark:text-zinc-400">
           {extra.map(([k, v]) => <span key={k}><b className="tabular-nums text-zinc-900 dark:text-zinc-100">{(v as number).toLocaleString('en-US')}</b> {EXTRA_LABEL[k] || k}</span>)}
@@ -349,3 +351,22 @@ const EXTRA_LABEL: Record<string, string> = {
   profileViewers: 'profile viewers from this post', followersGained: 'followers gained',
 }
 
+
+// A post published by hand (Copy & open) with no link: Check looks for it
+// among your latest posts; or give its link here and it is tracked from the next Check.
+function AddPostLink({ postId, platform, onAdded }: { postId: string; platform: EngagementItem['platform']; onAdded(): void }) {
+  const [link, setLink] = useState('')
+  const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
+  return (
+    <form className="flex flex-wrap items-center gap-2 text-[12px]" data-analytics-add-link onSubmit={async (e) => {
+      e.preventDefault(); setMessage(null)
+      const r = await window.jsd.compose.addLink(postId, link)
+      if (r.ok) { setLink(''); setMessage({ tone: 'ok', text: 'Link saved: it is read on the next Check.' }); onAdded() } else setMessage({ tone: 'bad', text: r.error })
+    }}>
+      <span className="text-zinc-500">No link yet. Check looks for it among your latest posts, or paste it:</span>
+      <Input value={link} onChange={(e) => setLink(e.target.value)} placeholder={platform === 'linkedin' ? '··· → Copy link to post' : 'Share → Copy link'} className="min-w-[240px] flex-1" data-analytics-link-input />
+      <Button variant="secondary" type="submit" disabled={!link.trim()} data-analytics-link-save>Add link</Button>
+      {message && <span className={message.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>{message.text}</span>}
+    </form>
+  )
+}

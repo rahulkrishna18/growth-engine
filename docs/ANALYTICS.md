@@ -203,3 +203,15 @@ also in the tables.
 | `src/main/services/engagement.ts` | The scheduler, limits, settings, Refresh now. |
 | `src/main/services/analytics.ts` | Totals, groups, gains per day, items; access. Unit-tested (`test/unit/analytics.test.ts`). |
 | `src/renderer/src/screens/Analytics.tsx`, `components/AnalyticsCharts.tsx` | The screen and its charts. End-to-end test: `test/e2e-analytics.mjs`. |
+
+
+## Posts published by hand (Copy & open, T14)
+LinkedIn and X posts are published by the person; the app only knows the text marked posted.
+- With the post's link (when marking it posted, or **Add link** later in Compose or Analytics), it is
+  tracked by its ID straight away.
+- Without it, the post shows "Looking for it on the next Check". On **Check** for that day, one job per
+  platform reads the person's latest posts (X: profile tab, 2 page loads; LinkedIn: Posts or All
+  activity, 3), posts only, and matches each by text: same text, else the only one left, else the
+  clearly closest (either way, since LinkedIn cuts long posts off at "…see more"), never one already
+  tracked or published after it was marked. Found: its link is saved and it is read like any post.
+  Not sure: untrackable with the reason, and **Add link** still works.

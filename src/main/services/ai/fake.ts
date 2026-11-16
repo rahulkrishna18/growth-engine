@@ -34,8 +34,23 @@ export function fakeAnswer(kind: string, prompt: string): unknown {
       formality: 'casual',
     }
   }
+  if (kind === 'news_topics') {
+    return { topics: [{ topic: 'customer support AI', kind: 'industry' }, { topic: 'Zendesk', kind: 'players' }, { topic: 'AI agents', kind: 'trends' }, { topic: '"SaaS startups"', kind: 'audience' }, { topic: 'customer support AI', kind: 'industry' }, { topic: 'help desk software', kind: 'industry' }] }
+  }
+  if (kind === 'news_rank') {
+    // Headlines mentioning support score high; the rest low.
+    const items = [...prompt.matchAll(/<headline id="([^"]+)"[^>]*>([^<]*)<\/headline>/g)].map((m) => ({ id: m[1], title: m[2] }))
+    return { items: items.map((i) => ({ id: i.id, relevance: /support|help ?desk|customer/i.test(i.title) ? 82 : 15, why: `Test mode: why "${i.title.slice(0, 30)}" matters.`, angle: 'Test mode: what small teams should take from it.' })) }
+  }
   if (kind === 'post_draft') {
     const reddit = /Reddit post/.test(prompt)
+    const news = /<headline>([^<]*)<\/headline>/.exec(prompt)
+    const link = /Include this link once, where it fits: (\S+)/.exec(prompt)
+    if (news) return {
+      title: reddit ? `Test title about: ${news[1].slice(0, 60)}` : '',
+      body: `Test news draft ${n} about: ${news[1]}. What it means for small teams. ${link ? link[1] : ''}`.trim(),
+      why: 'Test mode: a news post.', claimsToCheck: [`The news: ${news[1]}`], promotionType: 'non_promotional',
+    }
     return {
       title: reddit ? 'Test title: how do small teams keep support backlogs down?' : '',
       body: `Test draft ${n}. Small support teams fall behind when every agent answers the same question differently. One shared source of truth fixed that for many teams.`,

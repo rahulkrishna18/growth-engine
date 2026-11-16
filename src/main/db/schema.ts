@@ -402,3 +402,31 @@ CREATE TABLE style_samples (
 CREATE UNIQUE INDEX idx_style_samples_ext ON style_samples (platform, external_id) WHERE external_id IS NOT NULL;
 CREATE INDEX idx_style_samples ON style_samples (platform, posted_at);
 `
+
+// 8: news for a project (T05). The news topics it follows (suggested by AI,
+// edited by the person), and the stories read from Google News for it, with
+// the AI's relevance, why it matters and a post angle. A story is kept once
+// per project (by its headline), whatever topic or outlet it came from.
+export const SQL_008_NEWS = `
+ALTER TABLE projects ADD COLUMN news_topics TEXT NOT NULL DEFAULT '[]';   -- JSON string[]
+
+CREATE TABLE news_items (
+  id            TEXT PRIMARY KEY,
+  project_id    TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  story_key     TEXT NOT NULL,                       -- the headline, normalised
+  title         TEXT NOT NULL,
+  outlet        TEXT NOT NULL DEFAULT '',
+  link          TEXT NOT NULL,                       -- Google News link to the article
+  published_at  INTEGER,
+  coverage      INTEGER NOT NULL DEFAULT 1,          -- outlets covering the story (trending)
+  topic         TEXT NOT NULL DEFAULT '',            -- the news topic that found it
+  relevance     INTEGER,                             -- 0..100 from the AI ranking (NULL: not ranked)
+  why           TEXT NOT NULL DEFAULT '',
+  angle         TEXT NOT NULL DEFAULT '',
+  status        TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'drafted', 'dismissed')),
+  fetched_at    INTEGER NOT NULL,
+  ranked_at     INTEGER
+);
+CREATE UNIQUE INDEX idx_news_story ON news_items (project_id, story_key);
+CREATE INDEX idx_news_project ON news_items (project_id, published_at);
+`

@@ -25,6 +25,7 @@ export type JobKind =
   | 'verifyRedditPost' | 'findRedditPost' | 'redditCounts' | 'healthCheck' | 'diagnostics'
   | 'engagement' | 'findComment'           // analytics (background, read-only)
   | 'readHistory'                          // writing style: our own latest posts and comments (read-only)
+  | 'findPosts'                            // analytics: our posts published by hand, found by text (read-only)
 export type JobStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled'
 export const WRITE_KINDS: JobKind[] = ['comment', 'publish', 'editPost', 'deletePost']
 
@@ -411,6 +412,8 @@ export interface EngagementItem extends EngagementMetrics {
   publishedAt: number
   state: EngagementState
   note: string                 // why untrackable / gone, last error
+  needsLink: boolean           // a LinkedIn or X post published by hand with no link yet (found on Check, or Add link)
+  postId: string | null        // posts: the post in the app (for Add link)
   extra: EngagementExtra
   metricsAt: number | null     // last successful check
   nextCheckAt: number | null
@@ -505,3 +508,33 @@ export interface StyleProfileView {
 export const STYLE_MIN_SAMPLES = 5
 export const STYLE_READ_PER_KIND = 10     // posts and comments read from the platform, and learned from, at most of each
 export const STYLE_REFRESH_DAYS = 30
+
+// ---- news (T05) ----
+// A story from Google News for a project, ranked by AI for the project.
+export interface NewsItem {
+  id: string
+  title: string
+  outlet: string
+  link: string
+  publishedAt: number | null
+  coverage: number               // outlets covering the story (trending)
+  topic: string
+  relevance: number | null       // null: not ranked (yet)
+  why: string                    // why it matters to the project's audience
+  angle: string                  // a post angle
+  status: 'new' | 'drafted' | 'dismissed'
+}
+export interface NewsState {
+  topics: string[]
+  items: NewsItem[]              // new and drafted, best first
+  refreshedAt: number | null
+  minRelevance: number           // the main list; the rest are "less relevant"
+}
+// A post drafted from a story, for Compose.
+export interface NewsDraft extends PostDraft { newsId: string; projectId: string; newsTitle: string; newsOutlet: string }
+export interface NewsRefreshResult extends NewsState {
+  added: number                  // new stories this time
+  ranked: number
+  reused: boolean                // fetched less than 30 minutes ago: nothing new was fetched
+  failedTopics: string[]         // topics Google News could not answer for
+}

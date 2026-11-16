@@ -11,7 +11,7 @@ import { log, logError } from '../logger'
 import { projectFor } from '../projects'
 import { copyWarning, draftStyle } from '../style'
 import { AiError, runAi } from './client'
-import { ANALYZE_SCHEMA, DRAFT_SCHEMA, REGENERATE_SCHEMA, analyzePrompt, draftPostPrompt, nextAngle, regeneratePrompt, systemPrompt, type PromptPost } from './prompts'
+import { ANALYZE_SCHEMA, DRAFT_SCHEMA, REGENERATE_SCHEMA, analyzePrompt, draftPostPrompt, nextAngle, regeneratePrompt, systemPrompt, type PromptNews, type PromptPost } from './prompts'
 import { consistentPromotion, fitToPlatform, mentionsProject, tidy } from './text'
 
 interface ReplyOut { comment: string; whyComment: string; watchOut: string; promotionType: PromotionType; productFit: 'direct' | 'adjacent' | 'none'; angle: Angle; respondingTo: string }
@@ -88,7 +88,8 @@ export function replyVersions(user: PublicUser, postId: string): Result<ReplySug
   return load(user, String(postId)) ? { ok: true, value: suggestionVersions(db(), String(postId)) } : { ok: false, error: 'That post does not exist or is not yours.' }
 }
 
-export async function draftPost(user: PublicUser, req: PostDraftRequest): Promise<Result<PostDraft>> {
+// news: the story a post reacts to (News screen, T05).
+export async function draftPost(user: PublicUser, req: PostDraftRequest, news?: PromptNews): Promise<Result<PostDraft>> {
   const project = req.projectId ? projectFor(user, req.projectId) : null
   if (req.projectId && !project) return { ok: false, error: 'That project does not exist or is not yours.' }
   const brief = String(req.brief || '').trim()
@@ -101,7 +102,7 @@ export async function draftPost(user: PublicUser, req: PostDraftRequest): Promis
     const r = await runAi<DraftOut>({
       kind: 'post_draft', user, projectId: project?.id ?? null, effort: 'medium', schema: DRAFT_SCHEMA,
       system: systemPrompt(project || { name: '(no project chosen)', description: '', context: '', brandRules: '' }),
-      prompt: draftPostPrompt({ platform, brief, keyPoints: req.keyPoints, link: req.link, promotion, length, style: draftStyle(platform) }),
+      prompt: draftPostPrompt({ platform, brief, keyPoints: req.keyPoints, link: req.link, promotion, length, style: draftStyle(platform), news: news || null }),
     })
     const d = r.data
     const body = platform === 'x' ? fitToPlatform('x', d.body) : tidy(d.body)

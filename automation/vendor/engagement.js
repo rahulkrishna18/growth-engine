@@ -51,7 +51,8 @@ const CLEAR_LEAD = 0.2;
 // exclude: IDs already tracked for our other comments. Exact text wins; else
 // the only candidate; else the closest, if close enough and clearly ahead.
 // Returns { match, how: 'exact' | 'only' | 'closest' } or { reason }.
-function pickOurComment(candidates, { text, before, exclude = [], isExact }) {
+// score: how close a candidate is (default closeness; posts use either-way closeness, see findOwnPosts).
+function pickOurComment(candidates, { text, before, exclude = [], isExact, score = closeness }) {
   const want = norm(text);
   const same = isExact || ((c) => norm(c.text) === want);
   const left = candidates.filter((c) => !exclude.includes(c.id) && !(before && c.at && c.at > before + CLOCK_SLACK));
@@ -60,7 +61,7 @@ function pickOurComment(candidates, { text, before, exclude = [], isExact }) {
   if (exact.length > 1) return { reason: 'more than one comment with this text' };
   if (!left.length) return { reason: 'not found on the post' };
   if (left.length === 1) return { match: left[0], how: 'only' };
-  const scored = left.map((c) => ({ c, s: closeness(want, c.text) })).sort((a, b) => b.s - a.s);
+  const scored = left.map((c) => ({ c, s: score(want, c.text) })).sort((a, b) => b.s - a.s);
   if (scored[0].s >= MIN_CLOSE && scored[0].s - scored[1].s >= CLEAR_LEAD) return { match: scored[0].c, how: 'closest' };
   return { reason: 'more than one comment of ours on the post, none clearly this one' };
 }
@@ -456,7 +457,8 @@ function newestPerKind(items, n) {
   const keep = new Set([...sorted.filter((i) => i.kind === 'post').slice(0, n), ...sorted.filter((i) => i.kind === 'comment').slice(0, n)]);
   return sorted.filter((i) => keep.has(i));
 }
-async function readOwnHistory(platform, page, { perKind = 10 } = {}) {
+// kinds: which to read (posts only skips the X Replies tab and the LinkedIn Comments page).
+async function readOwnHistory(platform, page, { perKind = 10, kinds = ['post', 'comment'] } = {}) {
   if (platform === 'reddit') {
     await page.goto('https://www.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
     const user = await redditUser(page);
@@ -502,7 +504,7 @@ async function readOwnHistory(platform, page, { perKind = 10 } = {}) {
     let posts, all;
     try {
       posts = await fromPage('posts');
-      all = await fromPage('replies');
+      all = kinds.includes('comment') ? await fromPage('replies') : new Map();
     } finally { page.off('response', onResponse); }
     const tweets = new Map();
     for (const b of bodies) xTweetsFromPayload(b, tweets);
@@ -514,7 +516,7 @@ async function readOwnHistory(platform, page, { perKind = 10 } = {}) {
       byId.set(t.id, { id: `x:${t.id}`, kind: t.inReplyTo ? 'comment' : 'post', text: t.text, at: t.at });
     }
     const items = [...byId.values()];
-    return { items: newestPerKind(items, perKind), used: 3, seen: { handle, answers: bodies.length, fromData: tweets.size, onPosts: shown.posts, onReplies: shown.replies, ours: items.length } };
+    return { items: newestPerKind(items.filter((i) => kinds.includes(i.kind)), perKind), used: kinds.includes('comment') ? 3 : 2, seen: { handle, answers: bodies.length, fromData: tweets.size, onPosts: shown.posts, onReplies: shown.replies, ours: items.length } };
   }
   if (platform === 'linkedin') {
     const profile = await linkedInProfileId(page);
@@ -524,7 +526,7 @@ async function readOwnHistory(platform, page, { perKind = 10 } = {}) {
     let used = 1;
     // Posts: the Posts tab, or (when it shows nothing, as on some accounts) All activity.
     for (const [kind, tab] of [['post', 'shares'], ['post', 'all'], ['comment', 'comments']]) {
-      if (tab === 'all' && items.some((i) => i.kind === 'post')) continue;
+      if (!kinds.includes(kind) || (tab === 'all' && items.some((i) => i.kind === 'post'))) continue;
       used += 1;
       await page.goto(`https://www.linkedin.com/in/${encodeURIComponent(profile)}/recent-activity/${tab}/`, { waitUntil: 'domcontentloaded', timeout: 45000 });
       // The page first shows a loading skeleton: wait (up to 20 s) for the first post or comment.
@@ -541,6 +543,29 @@ async function readOwnHistory(platform, page, { perKind = 10 } = {}) {
     return { items: newestPerKind(items, perKind), used, seen };
   }
   throw new Error(`Reading your history is not available for ${platform}.`);
+}
+
+// ---- finding posts we published by hand (Copy & open, T14) ----
+// wants: [{ key, text, before }] (before: when it was marked posted); exclude:
+// IDs of our posts already tracked. Our latest posts are read once (profile
+// page, posts only) and each wanted post is matched like a comment: same text,
+// else the only one left, else the clearly closest. LinkedIn shows long posts
+// cut off ("…see more"), so closeness counts either way: most of the wanted
+// text in the post, or most of the post's visible text in the wanted one.
+const eitherWay = (want, text) => Math.max(closeness(want, text), closeness(text, want));
+async function findOwnPosts(platform, page, { wants = [], exclude = [] } = {}) {
+  const read = await readOwnHistory(platform, page, { perKind: 20, kinds: ['post'] });
+  const handle = read.seen && read.seen.handle;
+  const urlOf = (id) => (platform === 'x' ? `https://x.com/${handle}/status/${String(id).replace(/^x:/, '')}` : `https://www.linkedin.com/feed/update/${id}/`);
+  const candidates = read.items.filter((i) => i.kind === 'post' && i.id).map((i) => ({ id: i.id, text: i.text, at: i.at }));
+  const taken = [...exclude];
+  const results = [];
+  for (const w of wants) {
+    const r = pickOurComment(candidates, { text: w.text, before: w.before, exclude: taken, score: eitherWay, isExact: (c) => norm(c.text) === norm(w.text) || (norm(c.text).length >= 40 && norm(w.text).startsWith(norm(c.text).replace(/\s*….*$/, ''))) });
+    if (r.match) { taken.push(r.match.id); results.push({ key: w.key, found: 1, id: r.match.id, url: urlOf(r.match.id), how: r.how }); }
+    else results.push({ key: w.key, found: 0, reason: r.reason === 'not found on the post' ? 'not found among your latest posts' : r.reason.replace('comment of ours on the post', 'post of yours').replace('comment with', 'post with') });
+  }
+  return { results, used: read.used, seen: { ...read.seen, candidates: candidates.length } };
 }
 
 // Runs in an X profile page: our own posts and replies shown there (others'
@@ -643,7 +668,7 @@ function linkedInOwnActivity({ kind, profile }) {
 }
 
 module.exports = {
-  readOwnHistory, linkedInOwnActivity, xOwnArticles,
+  readOwnHistory, findOwnPosts, eitherWay, linkedInOwnActivity, xOwnArticles,
   captureResponses, closeness, pickOurComment, xVisibleText, xTweetsFromPayload, xMetrics, ourXReplies, findXReply, xHandle, xPageTweets,
   linkedInPostMetrics, linkedInCommentMetrics, linkedInHidesComments, linkedInProfileId, findLinkedInComments, ourLinkedInComments, linkedInCommentUrl, isLinkedInPageData,
   redditGet, redditUser, ourRedditComments, findRedditComments, redditReplyCount, redditItemMetrics,

@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { Activity as ActivityIcon, BarChart3, FileBarChart, FolderKanban, Inbox as InboxIcon, LayoutDashboard, LogOut, Search, Settings as SettingsIcon, SquarePen, UserCog, Users } from 'lucide-react'
-import { PLATFORMS, PLATFORM_LABEL } from '@shared/types'
+import { Activity as ActivityIcon, BarChart3, FileBarChart, FolderKanban, Inbox as InboxIcon, LayoutDashboard, LogOut, Newspaper, Search, Settings as SettingsIcon, SquarePen, UserCog, Users } from 'lucide-react'
+import { PLATFORMS, PLATFORM_LABEL, type NewsDraft } from '@shared/types'
 import { GrowthEngineLogo, GrowthEngineMark } from './components/Brand'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { ProjectSwitcher } from './components/ProjectSwitcher'
@@ -15,13 +15,14 @@ import { Compose } from './screens/Compose'
 import { Dashboard } from './screens/Dashboard'
 import { Discover } from './screens/Discover'
 import { Inbox } from './screens/Inbox'
+import { News } from './screens/News'
 import { Projects } from './screens/Projects'
 import { Reports } from './screens/Reports'
 import { Settings } from './screens/Settings'
 import { UsersScreen } from './screens/Users'
 import { OS, thisComputer } from './lib/platform'
 
-export type Screen = 'dashboard' | 'inbox' | 'projects' | 'compose' | 'search' | 'analytics' | 'reports' | 'activity' | 'accounts' | 'users' | 'settings'
+export type Screen = 'dashboard' | 'inbox' | 'projects' | 'compose' | 'news' | 'search' | 'analytics' | 'reports' | 'activity' | 'accounts' | 'users' | 'settings'
 
 export function App() {
   const { auth } = useStore()
@@ -34,6 +35,7 @@ function Shell() {
   const { auth, accounts, jobs, currentProject, reloadAi } = useStore()
   const user = auth!.user!
   const [screen, setScreen] = useState<Screen>('dashboard')
+  const [newsDraft, setNewsDraft] = useState<NewsDraft | null>(null)   // a post drafted on News, opened in Compose
   // Settings stays mounted: fresh AI status and usage each time it is opened.
   useEffect(() => { if (screen === 'settings') reloadAi() }, [screen, reloadAi])
   const running = jobs.filter((j) => (j.status === 'running' || j.status === 'queued') && !j.background).length
@@ -42,6 +44,7 @@ function Shell() {
     { id: 'inbox', label: 'Inbox', icon: <InboxIcon className="size-4" /> },
     { id: 'projects', label: 'Projects', icon: <FolderKanban className="size-4" /> },
     { id: 'compose', label: 'Compose', icon: <SquarePen className="size-4" /> },
+    { id: 'news', label: 'News', icon: <Newspaper className="size-4" /> },
     { id: 'search', label: 'Quick search', icon: <Search className="size-4" /> },
     { id: 'analytics', label: 'Analytics', icon: <BarChart3 className="size-4" /> },
     { id: 'reports', label: 'Reports', icon: <FileBarChart className="size-4" /> },
@@ -116,7 +119,8 @@ function Shell() {
           <div hidden={screen !== 'dashboard'}><ErrorBoundary name="dashboard"><Dashboard visible={screen === 'dashboard'} onOpen={setScreen} /></ErrorBoundary></div>
           <div hidden={screen !== 'inbox'}><ErrorBoundary name="inbox"><Inbox onOpenProjects={() => setScreen('projects')} /></ErrorBoundary></div>
           <div hidden={screen !== 'projects'}><ErrorBoundary name="projects"><Projects onOpenInbox={() => setScreen('inbox')} /></ErrorBoundary></div>
-          <div hidden={screen !== 'compose'}><ErrorBoundary name="compose"><Compose /></ErrorBoundary></div>
+          <div hidden={screen !== 'compose'}><ErrorBoundary name="compose"><Compose incoming={newsDraft} /></ErrorBoundary></div>
+          <div hidden={screen !== 'news'}><ErrorBoundary name="news"><News visible={screen === 'news'} onDraft={(d) => { setNewsDraft(d); setScreen('compose') }} onOpenProjects={() => setScreen('projects')} /></ErrorBoundary></div>
           <div hidden={screen !== 'search'}><ErrorBoundary name="search"><Discover /></ErrorBoundary></div>
           <div hidden={screen !== 'analytics'}><ErrorBoundary name="analytics"><Analytics visible={screen === 'analytics'} /></ErrorBoundary></div>
           <div hidden={screen !== 'reports'}><ErrorBoundary name="reports"><Reports visible={screen === 'reports'} /></ErrorBoundary></div>

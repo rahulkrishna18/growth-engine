@@ -189,9 +189,18 @@ try {
   await win.locator('[data-compose-posted="x"]').waitFor({ timeout: 5000 })
   const xPosted = await win.textContent('[data-compose-posted="x"]')
   const xRow = withDb((d) => d.prepare("SELECT status, url, body FROM created_posts WHERE platform = 'x' ORDER BY created_at DESC").get())
-  record('A9c', 'Compose (X): opens X with the post filled in; a wrong link is refused; without a link it is recorded for Reports, not Analytics',
+  record('A9c', 'Compose (X): opens X with the post filled in; a wrong link is refused; without a link it is recorded and looked for on the next Check',
     xOpened === `https://x.com/intent/post?text=${encodeURIComponent('Fix the knowledge base before buying more tools.')}` && /isn't a link to a post on X/.test(xError)
-    && xBefore === 0 && xRow?.status === 'published' && xRow.url === null && /not in Analytics/.test(xPosted), { xOpened, xError, xBefore, xRow })
+    && xBefore === 0 && xRow?.status === 'published' && xRow.url === null && /looks for it among your latest X posts on the next Check/.test(xPosted), { xOpened, xError, xBefore, xRow })
+  // Add link afterwards on the posted card: a wrong link is refused; the right one is saved for Analytics.
+  await win.fill('[data-compose-later-link="x"]', 'https://x.com/Ada')
+  await win.click('[data-compose-add-link="x"]')
+  const laterError = await win.textContent('[data-compose-error="x"]', { timeout: 5000 }).catch(() => '')
+  await win.fill('[data-compose-later-link="x"]', 'https://twitter.com/Ada/status/555?s=20')
+  await win.click('[data-compose-add-link="x"]')
+  const laterUrl = await until(async () => withDb((d) => d.prepare("SELECT url FROM created_posts WHERE platform = 'x' ORDER BY created_at DESC").get()?.url), 5000)
+  record('A9d', 'Compose (X): Add link afterwards on the posted card; a wrong link is refused, the right one saved in its standard form',
+    /isn't a link to a post on X/.test(laterError) && laterUrl === 'https://x.com/Ada/status/555' && !!await until(async () => (await win.locator('[data-compose-add-link="x"]').count()) === 0, 5000), { laterError, laterUrl })
   await win.click('[data-option="linkedin"]')
 
   await win.click('[data-option="reddit"]')

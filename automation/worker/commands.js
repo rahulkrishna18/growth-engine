@@ -267,6 +267,15 @@ module.exports = function commandsFor({ platform, electron }) {
       return onPage((page) => engagementCollectors.readOwnHistory(platform, page, { perKind: Math.max(1, Math.min(50, Number(perKind) || 10)) }));
     },
 
+    // Analytics: our LinkedIn or X posts published by hand (Copy & open) and
+    // marked posted without a link, found among our latest posts by text.
+    async findPosts({ wants, exclude }) {
+      const list = (Array.isArray(wants) ? wants : []).filter((w) => w && w.key && String(w.text || '').trim());
+      if (!list.length) return { results: [], used: 0 };
+      await requireSession(platform);
+      return onPage((page) => engagementCollectors.findOwnPosts(platform, page, { wants: list.map((w) => ({ key: String(w.key), text: String(w.text), before: Number(w.before) || null })), exclude: Array.isArray(exclude) ? exclude.map(String) : [] }));
+    },
+
     // Health check (the POC's feasibility run, for this platform): is the
     // saved login there, does the site accept it, does a small search work?
     async healthCheck({ query = 'customer support software' }) {

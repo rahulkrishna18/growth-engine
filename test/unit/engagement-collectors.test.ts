@@ -146,6 +146,38 @@ describe('Reddit', () => {
     expect(r.seen).toEqual({ handle: 'Me', answers: 1, fromData: 2, onPosts: 1, onReplies: 2, ours: 2 })
   })
 
+  it('finds posts published by hand among our latest posts: exact, edited, cut off by "…see more"; posts only; never guessing', async () => {
+    const visited: string[] = []
+    let url = 'https://x.com/home'
+    const page = {
+      url: () => url,
+      goto: async (u: string) => { url = u; visited.push(u) },
+      on: () => {}, off: () => {},
+      locator: () => ({ getAttribute: async () => '/Me', first: () => ({ waitFor: async () => {} }) }),
+      evaluate: async () => (url === 'https://x.com/Me' ? [
+        { id: '11', text: 'Support backlogs are a routing problem, not a staffing problem.', at: Date.UTC(2026, 10, 16, 9) },
+        { id: '12', text: 'Guardrails govern what an agent does next. They do not tell it what other agents tried, and that gap matters for every team.', at: Date.UTC(2026, 10, 16, 8) },
+        { id: '13', text: 'Something else entirely about hiring.', at: Date.UTC(2026, 10, 15, 8) },
+      ] : []),
+      mouse: { wheel: async () => {} }, waitForTimeout: async () => {},
+    }
+    const marked = Date.UTC(2026, 10, 16, 10)
+    const r = await e.findOwnPosts('x', page, { exclude: ['x:13'], wants: [
+      { key: 'a', text: 'Support backlogs are a routing problem, not a staffing problem.', before: marked },
+      { key: 'b', text: 'Guardrails govern what an agent does next. They do not tell it what every other agent on the team already tried. That gap matters.', before: marked },
+      { key: 'c', text: 'A post that is not on the profile at all, about pricing pages.', before: marked },
+    ] })
+    expect(r.results).toEqual([
+      { key: 'a', found: 1, id: 'x:11', url: 'https://x.com/Me/status/11', how: 'exact' },
+      { key: 'b', found: 1, id: 'x:12', url: 'https://x.com/Me/status/12', how: 'only' },        // the only one left: 11 taken, 13 already tracked
+      { key: 'c', found: 0, reason: 'not found among your latest posts' },
+    ])
+    expect(visited).toEqual(['https://x.com/Me'])                                              // posts only: no Replies tab
+    // LinkedIn cuts long posts off: most of the visible text in the post still counts.
+    const long = 'Addy Osmani agent skills picked up nearly 800 GitHub stars in a day. The appetite for guardrails on AI coding agents is clearly real. But guardrails govern what an agent does next.'
+    expect(e.eitherWay(long, 'Addy Osmani agent skills picked up nearly 800 GitHub stars in a day. The appetite for guardrails …see more')).toBeGreaterThan(0.8)
+  })
+
   it('reads our own latest comments and posts for the writing style: older ones too (no date filter), removed ones left out', async () => {
     const asked: string[] = []
     const page = {

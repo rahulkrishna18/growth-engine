@@ -78,6 +78,15 @@ const api: JsdApi = {
   },
   compose: {
     markPosted: (input) => call(IPC.composeMarkPosted, input),
+    addLink: (postId, link) => call(IPC.composeAddLink, postId, link),
+  },
+  news: {
+    state: (projectId) => call(IPC.newsState, projectId),
+    suggestTopics: (projectId) => call(IPC.newsSuggestTopics, projectId),
+    setTopics: (projectId, topics) => call(IPC.newsSetTopics, projectId, topics),
+    refresh: (projectId) => call(IPC.newsRefresh, projectId),
+    dismiss: (id) => call(IPC.newsDismiss, id),
+    draft: (id, platform) => call(IPC.newsDraft, id, platform),
   },
   style: {
     get: (platform) => call(IPC.styleGet, platform),
