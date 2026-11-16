@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, FolderKanban, Inbox as InboxIcon, Radar, Search } from 'lucide-react'
-import { PLATFORMS, PLATFORM_LABEL, type DiscoveryResult, type LeftOut, type Platform, type PostAiFilter, type PostPage, type PostSort, type PostStatus } from '@shared/types'
+import { PLATFORMS, PLATFORM_LABEL, type DiscoveredPost, type DiscoveryResult, type LeftOut, type Platform, type PostAiFilter, type PostPage, type PostSort, type PostStatus } from '@shared/types'
 import { PostCard } from '../components/PostCard'
 import { StyleRefreshReminder } from '../components/StyleRefreshReminder'
 import { Badge, Button, EmptyState, Input, Notice, PageHeader, PlatformMark, Segmented, Select, cx } from '../components/ui'
@@ -13,6 +13,8 @@ export function Inbox({ onOpenProjects }: { onOpenProjects(): void }) {
   const { currentProject, reloadProjects } = useStore()
   const [platforms, setPlatforms] = useState<Platform[]>([])
   const [status, setStatus] = useState<PostStatus | 'all'>('new')
+  // The reply just marked posted: the post leaves New, so "Not posted after all" is offered here.
+  const [replied, setReplied] = useState<DiscoveredPost | null>(null)
   const [range, setRange] = useState<Range>('any')
   const [sort, setSort] = useState<PostSort>('fetched')
   const [aiFilter, setAiFilter] = useState<PostAiFilter>('any')
@@ -134,9 +136,24 @@ export function Inbox({ onOpenProjects }: { onOpenProjects(): void }) {
           {query || platforms.length || range !== 'any' || aiFilter !== 'any' || status !== 'new' ? 'Change the search or filters above.' : 'Use “Find new posts” to search the platforms this project is set up for.'}
         </EmptyState>
       )}
+      {replied && (() => {
+        const c = replied.myComments.find((m) => m.undoable)
+        return c ? (
+          <div className="mb-4" data-inbox-replied>
+            <Notice tone="ok" actions={<>
+              <Button variant="secondary" onClick={async () => {
+                if (!await window.jsd.system.confirm('Not posted after all?', 'The reply is taken back: it no longer counts in Reports and Analytics, and the post is back in New.')) return
+                const r = await window.jsd.posts.unmarkReplied(c.id)
+                if (r.ok) { setReplied(null); load(); reloadProjects() } else setError(r.error)
+              }} data-inbox-not-posted>Not posted after all</Button>
+              <Button variant="ghost" onClick={() => setReplied(null)} aria-label="Close">OK</Button>
+            </>}>Marked as replied on {PLATFORM_LABEL[replied.platform]}: “{replied.title || replied.body.slice(0, 60)}”. It moved to Replied.</Notice>
+          </div>
+        ) : null
+      })()}
       <div className="grid grid-cols-1 gap-4" data-inbox-list>
         {data?.items.map((post) => (
-          <PostCard key={post.id} post={post} onStatus={async (s) => { const r = await window.jsd.posts.setStatus(post.id, s); if (r.ok) { load(); reloadProjects() } }} />
+          <PostCard key={post.id} post={post} onStatus={async (s) => { const r = await window.jsd.posts.setStatus(post.id, s); if (r.ok) { load(); reloadProjects() } }} onReplied={setReplied} />
         ))}
       </div>
 

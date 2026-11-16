@@ -196,13 +196,15 @@ export function analyticsUsage(db: DB, platform: Platform, since: number): numbe
 }
 
 // ---- for the analytics screen ----
-export interface TargetView extends TargetRow { text: string; parent_url: string; item_url: string; project_name: string | null; user_name: string | null }
+// by_hand: a comment marked posted by the person (no job), or a post published by hand (Copy & open).
+export interface TargetView extends TargetRow { text: string; parent_url: string; item_url: string; project_name: string | null; user_name: string | null; by_hand: number }
 export function targetViews(db: DB): TargetView[] {
   return db.prepare(`SELECT t.*,
       CASE WHEN t.kind = 'post' THEN TRIM(COALESCE(p.title, '') || CASE WHEN COALESCE(p.title, '') != '' AND COALESCE(p.body, '') != '' THEN ' — ' ELSE '' END || COALESCE(p.body, '')) ELSE c.text END AS text,
       CASE WHEN t.kind = 'post' THEN '' ELSE c.post_url END AS parent_url,
       CASE WHEN t.kind = 'post' THEN COALESCE(p.url, t.page_url) ELSE COALESCE(c.comment_url, c.post_url) END AS item_url,
-      pr.name AS project_name, u.name AS user_name
+      pr.name AS project_name, u.name AS user_name,
+      CASE WHEN t.kind = 'comment' THEN (c.job_id IS NULL) ELSE (t.platform != 'reddit' AND NOT EXISTS (SELECT 1 FROM jobs j WHERE j.kind = 'publish' AND j.status = 'succeeded' AND json_extract(j.result, '$.url') = p.url AND p.url IS NOT NULL)) END AS by_hand
     FROM engagement_targets t
     LEFT JOIN created_posts p ON t.kind = 'post' AND p.id = t.ref_id
     LEFT JOIN comments c ON t.kind = 'comment' AND c.id = t.ref_id
@@ -249,27 +251,29 @@ export function pick(platform: Platform, due: TargetRow[], budget: number): { ta
 // One day's manual check: what was published in [from, to) that this person
 // may see (userId null: everyone's). Older comments without an ID are looked
 // up first; items read less than `freshMs` ago are left alone.
-export interface DayPlan { find: { targetId: string; postUrl: string; text: string; before: number }[]; findPosts: { targetId: string; text: string; before: number }[]; read: TargetRow[]; fresh: number }
+// after: when it was copied (posted by hand), before: when it was marked posted.
+export interface DayPlan { find: { targetId: string; postUrl: string; text: string; after: number | null; before: number }[]; findPosts: { targetId: string; text: string; after: number | null; before: number }[]; read: TargetRow[]; fresh: number }
 export function planDay(db: DB, q: { from: number; to: number; userId: string | null; now: number; freshMs: number }): Record<Platform, DayPlan> {
   const plan = { linkedin: { find: [], findPosts: [], read: [], fresh: 0 }, reddit: { find: [], findPosts: [], read: [], fresh: 0 }, x: { find: [], findPosts: [], read: [], fresh: 0 } } as Record<Platform, DayPlan>
-  const rows = db.prepare(`SELECT t.*, c.text AS c_text, c.post_url AS c_post_url, c.id_source AS c_id_source, cp.body AS p_body FROM engagement_targets t
+  const rows = db.prepare(`SELECT t.*, c.text AS c_text, c.post_url AS c_post_url, c.id_source AS c_id_source, CASE WHEN c.job_id IS NULL AND c.created_at < c.posted_at THEN c.created_at END AS c_after,
+      cp.body AS p_body, CASE WHEN cp.opened_at IS NOT NULL AND cp.created_at < cp.opened_at THEN cp.created_at END AS p_after FROM engagement_targets t
     LEFT JOIN comments c ON t.kind = 'comment' AND c.id = t.ref_id
     LEFT JOIN created_posts cp ON t.kind = 'post' AND cp.id = t.ref_id
-    WHERE t.published_at >= ? AND t.published_at < ? AND (? IS NULL OR t.user_id = ?) ORDER BY t.published_at`).all(q.from, q.to, q.userId, q.userId) as (TargetRow & { c_text: string | null; c_post_url: string | null; c_id_source: string | null; p_body: string | null })[]
+    WHERE t.published_at >= ? AND t.published_at < ? AND (? IS NULL OR t.user_id = ?) ORDER BY t.published_at`).all(q.from, q.to, q.userId, q.userId) as (TargetRow & { c_text: string | null; c_post_url: string | null; c_id_source: string | null; c_after: number | null; p_body: string | null; p_after: number | null })[]
   for (const row of rows) {
     const p = plan[row.platform]
     if (row.state === 'gone' || row.state === 'untrackable') continue
     if (row.kind === 'post' && !row.external_id && row.platform !== 'reddit') {
-      if (row.p_body) p.findPosts.push({ targetId: row.id, text: row.p_body, before: row.published_at })
+      if (row.p_body) p.findPosts.push({ targetId: row.id, text: row.p_body, after: row.p_after, before: row.published_at })
       continue
     }
     if (row.kind === 'comment' && !row.external_id) {
-      if (!row.c_id_source && row.c_post_url && row.c_text) p.find.push({ targetId: row.id, postUrl: row.c_post_url, text: row.c_text, before: row.published_at })
+      if (!row.c_id_source && row.c_post_url && row.c_text) p.find.push({ targetId: row.id, postUrl: row.c_post_url, text: row.c_text, after: row.c_after, before: row.published_at })
       continue
     }
     if (!row.external_id || !row.page_url) continue
     if (q.freshMs && row.metrics_at !== null && q.now - row.metrics_at < q.freshMs) { p.fresh += 1; continue }
-    const { c_text: _t, c_post_url: _u, c_id_source: _s, p_body: _b, ...target } = row
+    const { c_text: _t, c_post_url: _u, c_id_source: _s, c_after: _ca, p_body: _b, p_after: _pa, ...target } = row
     p.read.push(target as TargetRow)
   }
   return plan

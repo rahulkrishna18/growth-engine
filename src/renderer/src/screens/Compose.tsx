@@ -72,6 +72,7 @@ function CopyOpenComposer({ platform, projectId, incoming }: { platform: 'linked
   const [text, setText] = useState('')
   const [draftId, setDraftId] = useState('') // the AI draft the text started from, if any
   const [copied, setCopied] = useState('')   // the text copied and opened, until marked posted or not
+  const [copiedAt, setCopiedAt] = useState(0)
   const [link, setLink] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -87,11 +88,11 @@ function CopyOpenComposer({ platform, projectId, incoming }: { platform: 'linked
     if (!body) return
     await window.jsd.system.copy(body)
     await window.jsd.system.openExternal(NEW_POST_URL[platform](body))
-    setCopied(body); setError(''); setPosted(null)
+    setCopied(body); setCopiedAt(Date.now()); setError(''); setPosted(null)
   }
   const markPosted = async () => {
     setBusy(true); setError('')
-    const r = await window.jsd.compose.markPosted({ platform, text: copied, projectId: projectId || undefined, suggestionId: draftId || undefined, link: link.trim() || undefined })
+    const r = await window.jsd.compose.markPosted({ platform, text: copied, projectId: projectId || undefined, suggestionId: draftId || undefined, link: link.trim() || undefined, copiedAt: copiedAt || undefined })
     setBusy(false)
     if (!r.ok) { setError(r.error); return }
     setPosted({ id: r.value.id, text: copied, url: r.value.url }); setCopied(''); setLink(''); setText(''); setDraftId(''); setFrom(null); setLaterLink('')
@@ -135,6 +136,11 @@ function CopyOpenComposer({ platform, projectId, incoming }: { platform: 'linked
             }}>
               <Input value={laterLink} onChange={(e) => setLaterLink(e.target.value)} placeholder={platform === 'linkedin' ? 'Link to your post (··· → Copy link to post)' : 'Link to your post (Share → Copy link)'} className="min-w-[280px] flex-1" data-compose-later-link={platform} />
               <Button variant="secondary" type="submit" disabled={!laterLink.trim()} data-compose-add-link={platform}>Add link</Button>
+              <Button variant="ghost" type="button" title="You marked it as posted but did not post it: take it back" onClick={async () => {
+                if (!await window.jsd.system.confirm('Not posted after all?', 'The post is taken back: it no longer counts in Reports and Analytics. Its text goes back into the editor.')) return
+                const r = await window.jsd.compose.unmarkPosted(posted.id)
+                if (r.ok) { setText(posted.text); setPosted(null) } else setError(r.error)
+              }} data-compose-not-posted-after-all={platform}>Not posted after all</Button>
             </form>
           )}
         </Card>

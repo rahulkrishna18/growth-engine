@@ -69,7 +69,8 @@ export function ExpandableText({ text, lines = 6 }: { text: string; lines?: numb
   )
 }
 
-export function PostCard({ post, onStatus }: { post: DiscoveredPost; onStatus(status: DiscoveredPost['status']): void }) {
+// onReplied: a reply was marked posted (the Inbox offers "Not posted after all", as the post leaves New).
+export function PostCard({ post, onStatus, onReplied }: { post: DiscoveredPost; onStatus(status: DiscoveredPost['status']): void; onReplied?(post: DiscoveredPost): void }) {
   const matched = [...new Set(post.keywordMatches.flat())]
   return (
     <Card className={cx('min-w-0 p-0', post.status === 'dismissed' && 'opacity-70')}>
@@ -110,7 +111,7 @@ export function PostCard({ post, onStatus }: { post: DiscoveredPost; onStatus(st
         </div>
       </div>
 
-      <ReplyPanel post={post} onStatus={onStatus} />
+      <ReplyPanel post={post} onStatus={onStatus} onReplied={onReplied} />
     </Card>
   )
 }

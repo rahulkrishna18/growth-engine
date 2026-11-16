@@ -160,20 +160,21 @@ export function insertComment(db: DB, c: {
   suggestionId?: string | null; edited?: boolean | null   // from an AI suggestion, and whether the person changed it
   externalId?: string | null; commentUrl?: string | null  // the comment's own ID and link, when captured while posting
   idSource?: 'captured' | 'pasted'                        // pasted: the person gave its link (posted by hand)
+  createdAt?: number                                      // posted by hand: when it was copied (at: when it was marked posted)
 }): boolean {
   return stmt(db, `INSERT OR IGNORE INTO comments (id, user_id, project_id, post_id, platform, post_url, text, status, job_id, error_message, error_code, submission_phase, created_at, posted_at, suggestion_id, edited, external_id, comment_url, id_source)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(randomUUID(), c.userId, c.projectId, c.postId, c.platform, c.postUrl, c.text, c.status, c.jobId,
-    c.error?.message ?? null, c.error?.code ?? null, c.error?.submissionPhase ?? null, c.at, c.status === 'posted' ? c.at : null,
+    c.error?.message ?? null, c.error?.code ?? null, c.error?.submissionPhase ?? null, Math.min(c.createdAt ?? c.at, c.at), c.status === 'posted' ? c.at : null,
     c.suggestionId ?? null, c.edited === undefined || c.edited === null ? null : c.edited ? 1 : 0,
     c.externalId ?? null, c.commentUrl ?? null, c.externalId ? c.idSource || 'captured' : null).changes > 0
 }
 function commentsForPosts(db: DB, ids: string[]): Map<string, DiscoveredPost['myComments']> {
   const out = new Map<string, DiscoveredPost['myComments']>()
   if (!ids.length) return out
-  const rows = db.prepare(`SELECT post_id, text, status, created_at, edited FROM comments WHERE post_id IN (${ids.map(() => '?').join(', ')}) ORDER BY created_at DESC`).all(...ids) as { post_id: string; text: string; status: 'posted' | 'failed'; created_at: number; edited: number | null }[]
+  const rows = db.prepare(`SELECT id, post_id, text, status, created_at, edited, job_id, external_id FROM comments WHERE post_id IN (${ids.map(() => '?').join(', ')}) ORDER BY created_at DESC`).all(...ids) as { id: string; post_id: string; text: string; status: 'posted' | 'failed'; created_at: number; edited: number | null; job_id: string | null; external_id: string | null }[]
   for (const r of rows) {
     const list = out.get(r.post_id) || []
-    list.push({ text: r.text, status: r.status, at: r.created_at, ...(r.edited !== null ? { edited: !!r.edited } : {}) })
+    list.push({ id: r.id, text: r.text, status: r.status, at: r.created_at, ...(r.edited !== null ? { edited: !!r.edited } : {}), undoable: r.status === 'posted' && !r.job_id && !r.external_id })
     out.set(r.post_id, list)
   }
   return out

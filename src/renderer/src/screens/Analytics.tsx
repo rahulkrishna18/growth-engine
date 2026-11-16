@@ -236,14 +236,16 @@ function Breakdown({ title, groups, mark }: { title: string; groups: AnalyticsGr
     <Card>
       <h2 className="mb-3 text-[14px] font-semibold">{title}</h2>
       {groups.length ? (
-        <table className="w-full text-[12.5px]" data-analytics-breakdown={title}>
-          <thead><tr className="text-left text-[11.5px] text-zinc-500"><th className="pb-1.5 font-medium" />{METRICS.map((k) => <th key={k} className="pb-1.5 text-right font-medium" title={COLUMN[k].hint}>{COLUMN[k].label}</th>)}</tr></thead>
+        // Fixed layout: the four numbers keep their width; a long name is cut off (full name on hover).
+        <table className="w-full table-fixed text-[12.5px]" data-analytics-breakdown={title}>
+          <colgroup><col />{METRICS.map((k) => <col key={k} className="w-16" />)}</colgroup>
+          <thead><tr className="text-left text-[11.5px] text-zinc-500"><th className="pb-1.5 font-medium" />{METRICS.map((k) => <th key={k} className="pb-1.5 pl-2 text-right font-medium" title={COLUMN[k].hint}>{COLUMN[k].label}</th>)}</tr></thead>
           <tbody>
             {groups.map((g) => (
               <tr key={g.key} className="align-top">
-                <td className="py-1.5 pr-3">
-                  <div className="flex items-center gap-1.5">{mark && <PlatformMark platform={g.key as Platform} size="sm" />}<span className="truncate">{g.label}</span><span className="text-zinc-400">{g.totals.items}</span></div>
-                  <div className="mt-1.5 w-40"><StackBar m={g.totals} max={max} /></div>
+                <td className="min-w-0 py-1.5 pr-3">
+                  <div className="flex min-w-0 items-center gap-1.5" title={g.label}>{mark && <PlatformMark platform={g.key as Platform} size="sm" />}<span className="min-w-0 truncate">{g.label}</span><span className="shrink-0 text-zinc-400">{g.totals.items}</span></div>
+                  <div className="mt-1.5 w-full max-w-40"><StackBar m={g.totals} max={max} /></div>
                 </td>
                 {METRICS.map((k) => <td key={k} className={cx('py-1.5 pl-2 text-right tabular-nums', g.totals[k] === null && 'text-zinc-400')}>{fmt(g.totals[k])}</td>)}
               </tr>
@@ -306,6 +308,7 @@ function ItemDetail({ item }: { item: EngagementItem }) {
         {message && <span className={message.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>{message.text}</span>}
         {item.state === 'active' && item.note && <span className="text-amber-600 dark:text-amber-400">Last check: {item.note}</span>}
       </div>
+      {item.undoable && <NotPosted item={item} />}
       {item.needsLink && item.postId && <AddPostLink postId={item.postId} platform={item.platform} onAdded={load} />}
       {(extra.length > 0 || reactions.length > 0) && (
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-zinc-600 dark:text-zinc-400">
@@ -368,5 +371,26 @@ function AddPostLink({ postId, platform, onAdded }: { postId: string; platform: 
       <Button variant="secondary" type="submit" disabled={!link.trim()} data-analytics-link-save>Add link</Button>
       {message && <span className={message.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>{message.text}</span>}
     </form>
+  )
+}
+
+// Marked posted by hand and not found on the platform (yet): maybe it was
+// never posted. "Not posted after all" takes the mark back.
+function NotPosted({ item }: { item: EngagementItem }) {
+  const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
+  const label = PLATFORM_LABEL[item.platform]
+  const what = item.kind === 'post' ? 'post' : 'reply'
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-[12px]" data-analytics-not-posted>
+      <span className={item.state === 'untrackable' ? 'text-amber-700 dark:text-amber-400' : 'text-zinc-500'}>
+        {item.state === 'untrackable' ? `Not found on ${label}. Did you post this ${what}?` : `You marked this ${what} as posted yourself. If you did not post it after all:`}
+      </span>
+      <Button variant="secondary" onClick={async () => {
+        if (!await window.jsd.system.confirm('Not posted after all?', `The ${what} is taken back: it no longer counts in Reports and Analytics.`)) return
+        const r = await window.jsd.analytics.unmark(item.id)
+        setMessage(r.ok ? { tone: 'ok', text: 'Taken back.' } : { tone: 'bad', text: r.error })
+      }} data-analytics-unmark>Not posted after all</Button>
+      {message && <span className={message.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>{message.text}</span>}
+    </div>
   )
 }

@@ -42,7 +42,7 @@ function WhyPost({ s, open, onToggle }: { s: ReplySuggestion; open: boolean; onT
   )
 }
 
-export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(status: DiscoveredPost['status']): void }) {
+export function ReplyPanel({ post, onStatus, onReplied }: { post: DiscoveredPost; onStatus(status: DiscoveredPost['status']): void; onReplied?(post: DiscoveredPost): void }) {
   const { ai, auth } = useStore()
   const aiReady = !!ai?.configured
   // Once a reply is posted the composer closes, so the same draft is not
@@ -56,6 +56,7 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
   const [text, setText] = useState(freshAi?.comment || '')
   const [busy, setBusy] = useState<'' | 'suggest' | 'regenerate' | 'mark'>('')
   const [copied, setCopied] = useState('')   // the text copied and opened, until marked replied or not
+  const [copiedAt, setCopiedAt] = useState(0)
   const [commentLink, setCommentLink] = useState('')   // optional: the posted comment's own link
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
@@ -101,13 +102,13 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
     }
     await window.jsd.system.copy(comment)
     await window.jsd.system.openExternal(post.url)
-    setCopied(comment); setResult(null)
+    setCopied(comment); setCopiedAt(Date.now()); setResult(null)
   }
   const markReplied = async () => {
     setBusy('mark'); setResult(null)
-    const r = await window.jsd.posts.markReplied(post.id, copied, shown?.id, commentLink.trim() || undefined)
+    const r = await window.jsd.posts.markReplied(post.id, copied, shown?.id, commentLink.trim() || undefined, copiedAt || undefined)
     setBusy('')
-    if (r.ok) { setResult({ tone: 'ok', text: 'Marked as replied.' }); setText(''); setCopied(''); setCommentLink(''); setComposing(false) }
+    if (r.ok) { setResult({ tone: 'ok', text: 'Marked as replied.' }); setText(''); setCopied(''); setCommentLink(''); setComposing(false); onReplied?.(r.value) }
     else setResult({ tone: 'bad', text: r.error })
   }
 
@@ -126,6 +127,11 @@ export function ReplyPanel({ post, onStatus }: { post: DiscoveredPost; onStatus(
               <Badge tone={c.status === 'posted' ? 'ok' : 'bad'}>{c.status === 'posted' ? 'You replied' : 'Failed'}</Badge>
               <span className="selectable min-w-0 flex-1 [overflow-wrap:anywhere] text-zinc-600 dark:text-zinc-400">{c.text}</span>
               <span className="shrink-0 text-zinc-400">{c.edited === true ? 'edited AI draft' : c.edited === false ? 'AI draft' : ''}</span>
+              {c.undoable && <button type="button" className="shrink-0 text-zinc-500 underline-offset-2 hover:text-zinc-800 hover:underline dark:hover:text-zinc-200" title="You marked it as posted but did not post it: take it back" onClick={async () => {
+                if (!await window.jsd.system.confirm('Not posted after all?', 'The reply is taken back: it no longer counts in Reports and Analytics, and you can copy it again.')) return
+                const r = await window.jsd.posts.unmarkReplied(c.id)
+                if (r.ok) { setComposing(true); setText(c.text); setResult({ tone: 'ok', text: 'Taken back. Copy & open it again when you post it.' }) } else setResult({ tone: 'bad', text: r.error })
+              }} data-not-posted-after-all>Not posted after all</button>}
             </li>
           ))}
         </ul>

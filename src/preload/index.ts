@@ -38,7 +38,8 @@ const api: JsdApi = {
   posts: {
     query: (q) => call(IPC.postsQuery, q),
     setStatus: (id, status) => call(IPC.postsSetStatus, id, status),
-    markReplied: (id, text, suggestionId, commentLink) => call(IPC.postsMarkReplied, id, text, suggestionId, commentLink),
+    markReplied: (id, text, suggestionId, commentLink, copiedAt) => call(IPC.postsMarkReplied, id, text, suggestionId, commentLink, copiedAt),
+    unmarkReplied: (commentId) => call(IPC.postsUnmarkReplied, commentId),
     saveFound: (projectId, post) => call(IPC.postsSaveFound, projectId, post),
     discover: (projectId, platforms) => call(IPC.discoveryRun, projectId, platforms),
   },
@@ -75,10 +76,12 @@ const api: JsdApi = {
     estimateDay: (day) => call(IPC.analyticsEstimateDay, day),
     settings: () => call(IPC.analyticsSettings),
     saveSettings: (settings) => call(IPC.analyticsSaveSettings, settings),
+    unmark: (id) => call(IPC.analyticsUnmark, id),
   },
   compose: {
     markPosted: (input) => call(IPC.composeMarkPosted, input),
     addLink: (postId, link) => call(IPC.composeAddLink, postId, link),
+    unmarkPosted: (postId) => call(IPC.composeUnmarkPosted, postId),
   },
   news: {
     state: (projectId) => call(IPC.newsState, projectId),

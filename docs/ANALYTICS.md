@@ -215,3 +215,14 @@ LinkedIn and X posts are published by the person; the app only knows the text ma
   clearly closest (either way, since LinkedIn cuts long posts off at "…see more"), never one already
   tracked or published after it was marked. Found: its link is saved and it is read like any post.
   Not sure: untrackable with the reason, and **Add link** still works.
+
+## "I've posted" clicked without posting (T15)
+- **Not posted after all** takes a reply or post back while it has not been found on the platform:
+  the Inbox notice right after Mark as replied (the post leaves New), the reply on the card
+  (Replied filter), the posted card in Compose, and the Analytics item ("Not found on X. Did you post
+  it?"). The record and its analytics entry go; an Inbox post with no other reply is New again, so the
+  same text can be copied once more. Once found on the platform (or given its link) it stays.
+- **Safer matching:** a mark records when it was copied and when it was marked posted. Where the
+  platform gives times (X, Reddit), only a comment or post published between the two (10 minutes'
+  slack) counts. "The only one left" also needs at least 30 % of the words, unless its time is in that
+  window, so an older comment or post is never taken for one that was not posted.

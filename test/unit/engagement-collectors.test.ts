@@ -51,17 +51,29 @@ describe('our comment on a post', () => {
     expect(e.pickOurComment([{ id: 'a', text: copied }, { id: 'b', text: copied }], { text: copied }).reason).toMatch(/more than one/)
   })
   it('edited on the site: the only comment of ours, or the one clearly closest in words', () => {
-    expect(e.pickOurComment([{ id: 'a', text: 'Totally rewritten' }], { text: copied })).toMatchObject({ match: { id: 'a' }, how: 'only' })
+    expect(e.pickOurComment([{ id: 'a', text: 'We split triage by customer and it halved our backlog' }], { text: copied })).toMatchObject({ match: { id: 'a' }, how: 'only' })
     const edited = 'We split triage from answering, and it halved our support backlog within a month!'
     expect(e.pickOurComment([{ id: 'a', text: 'Thanks for sharing this' }, { id: 'b', text: edited }], { text: copied })).toMatchObject({ match: { id: 'b' }, how: 'closest' })
   })
   it('never guesses between close ones; skips comments already tracked and ones posted after it was marked', () => {
     expect(e.pickOurComment([{ id: 'a', text: 'Thanks for sharing' }, { id: 'b', text: 'Great point here' }], { text: copied }).reason).toMatch(/none clearly/)
-    expect(e.pickOurComment([{ id: 'a', text: copied }, { id: 'b', text: 'Something else' }], { text: copied, exclude: ['a'] })).toMatchObject({ match: { id: 'b' }, how: 'only' })
+    expect(e.pickOurComment([{ id: 'a', text: copied }, { id: 'b', text: 'Something else' }], { text: copied, exclude: ['a'] }).reason).toMatch(/not found/)   // the only one left, but nothing in common
     const marked = Date.UTC(2026, 10, 6, 10)
-    expect(e.pickOurComment([{ id: 'a', text: 'Edited', at: marked - 60_000 }, { id: 'b', text: 'A later comment', at: marked + 3_600_000 }], { text: copied, before: marked })).toMatchObject({ match: { id: 'a' }, how: 'only' })
+    expect(e.pickOurComment([{ id: 'a', text: 'Edited', at: marked - 60_000 }, { id: 'b', text: 'A later comment', at: marked + 3_600_000 }], { text: copied, before: marked }).reason).toMatch(/not found/)
+    expect(e.pickOurComment([{ id: 'a', text: 'Edited', at: marked - 60_000 }, { id: 'b', text: 'A later comment', at: marked + 3_600_000 }], { text: copied, after: marked - 300_000, before: marked })).toMatchObject({ match: { id: 'a' }, how: 'only' })
     expect(e.pickOurComment([], { text: copied }).reason).toMatch(/not found/)
   })
+  it('"I\'ve posted" clicked without posting: an older comment of ours is never taken for it', () => {
+    const copiedAt = Date.UTC(2026, 10, 16, 9, 0)
+    const markedAt = Date.UTC(2026, 10, 16, 9, 5)
+    const older = { id: 'old', text: 'A comment we wrote last week about something else entirely.', at: Date.UTC(2026, 10, 9) }
+    // With times (X, Reddit): only what was published between Copy & open and Mark as posted counts.
+    expect(e.pickOurComment([older], { text: copied, after: copiedAt, before: markedAt }).reason).toMatch(/not found/)
+    expect(e.pickOurComment([older, { id: 'new', text: 'Rewritten completely on the site.', at: copiedAt + 120_000 }], { text: copied, after: copiedAt, before: markedAt })).toMatchObject({ match: { id: 'new' }, how: 'only' })
+    // Without times (LinkedIn): the only one left must share enough words.
+    expect(e.pickOurComment([{ id: 'li', text: older.text }], { text: copied }).reason).toMatch(/not found/)
+  })
+
   it('counts words, not their order or punctuation; extra words around them do not lower it', () => {
     expect(e.closeness('Halved our backlog', 'Ada Admin · Founder — halved our backlog. Like Reply')).toBe(1)
     expect(e.closeness('one two three four', 'one two')).toBe(0.5)

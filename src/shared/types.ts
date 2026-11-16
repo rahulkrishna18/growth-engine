@@ -196,7 +196,8 @@ export interface DiscoveredPost {
   discoveryQuery: string
   keywordMatches: string[][]          // matched keywords, per keyword group
   status: PostStatus
-  myComments: { text: string; status: 'posted' | 'failed'; at: number; edited?: boolean }[]
+  // undoable: marked posted by hand and not found on the platform yet ("Not posted after all").
+  myComments: { id: string; text: string; status: 'posted' | 'failed'; at: number; edited?: boolean; undoable: boolean }[]
   ai?: ReplySuggestion                // the latest AI suggestion, if any
 }
 export type PostSort = 'fetched' | 'posted' | 'engagement' | 'fit'
@@ -414,6 +415,7 @@ export interface EngagementItem extends EngagementMetrics {
   note: string                 // why untrackable / gone, last error
   needsLink: boolean           // a LinkedIn or X post published by hand with no link yet (found on Check, or Add link)
   postId: string | null        // posts: the post in the app (for Add link)
+  undoable: boolean            // marked posted by hand and not found yet: "Not posted after all" removes it
   extra: EngagementExtra
   metricsAt: number | null     // last successful check
   nextCheckAt: number | null

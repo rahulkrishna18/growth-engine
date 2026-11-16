@@ -46,21 +46,30 @@ function closeness(want, text) {
 const CLOCK_SLACK = 10 * 60_000;
 const MIN_CLOSE = 0.5;
 const CLEAR_LEAD = 0.2;
+const ONLY_MIN = 0.3;          // "the only one left" needs this much of the words, unless its time confirms it
 // candidates: our account's comments on the post, [{ id, text, at? }].
-// before: when the person said it was posted (later ones are other comments);
+// after, before: when it was copied and when the person said it was posted
+// (posted by hand: only what was published in between counts, with slack);
 // exclude: IDs already tracked for our other comments. Exact text wins; else
-// the only candidate; else the closest, if close enough and clearly ahead.
+// the only candidate (if its time is in that window, or it shares enough
+// words: a click on "I've posted" without posting must not take an older one);
+// else the closest, if close enough and clearly ahead.
 // Returns { match, how: 'exact' | 'only' | 'closest' } or { reason }.
 // score: how close a candidate is (default closeness; posts use either-way closeness, see findOwnPosts).
-function pickOurComment(candidates, { text, before, exclude = [], isExact, score = closeness }) {
+function pickOurComment(candidates, { text, after, before, exclude = [], isExact, score = closeness }) {
   const want = norm(text);
   const same = isExact || ((c) => norm(c.text) === want);
-  const left = candidates.filter((c) => !exclude.includes(c.id) && !(before && c.at && c.at > before + CLOCK_SLACK));
+  const left = candidates.filter((c) => !exclude.includes(c.id) && !(before && c.at && c.at > before + CLOCK_SLACK) && !(after && c.at && c.at < after - CLOCK_SLACK));
   const exact = left.filter(same);
   if (exact.length === 1) return { match: exact[0], how: 'exact' };
   if (exact.length > 1) return { reason: 'more than one comment with this text' };
   if (!left.length) return { reason: 'not found on the post' };
-  if (left.length === 1) return { match: left[0], how: 'only' };
+  if (left.length === 1) {
+    const c = left[0];
+    const inWindow = !!(after && before && c.at);
+    if (inWindow || score(want, c.text) >= ONLY_MIN) return { match: c, how: 'only' };
+    return { reason: 'not found on the post' };
+  }
   const scored = left.map((c) => ({ c, s: score(want, c.text) })).sort((a, b) => b.s - a.s);
   if (scored[0].s >= MIN_CLOSE && scored[0].s - scored[1].s >= CLEAR_LEAD) return { match: scored[0].c, how: 'closest' };
   return { reason: 'more than one comment of ours on the post, none clearly this one' };
@@ -406,13 +415,13 @@ async function collectReddit(page, items, limit) {
 // before: when it was marked posted; exclude: IDs of our other tracked
 // comments. { found: 1, id, url, how, text? } only for a sure match (text:
 // as it is on the site, X and Reddit only); otherwise the reason.
-async function findComment(platform, page, { postUrl, text, before, exclude = [] }) {
+async function findComment(platform, page, { postUrl, text, after, before, exclude = [] }) {
   const answer = (r, used, toResult) => (r.match ? { found: 1, how: r.how, used, ...toResult(r.match) } : { found: 0, reason: r.reason, used });
   if (platform === 'x') {
     const handle = await xHandle(page);
     const parentId = (/\/status\/(\d+)/.exec(postUrl) || [])[1];
     const { tweets } = await xPageTweets(page, postUrl);
-    const r = pickOurComment(ourXReplies(tweets, { handle, parentId }).map((t) => ({ id: `x:${t.id}`, text: t.text, at: t.at })), { text, before, exclude });
+    const r = pickOurComment(ourXReplies(tweets, { handle, parentId }).map((t) => ({ id: `x:${t.id}`, text: t.text, at: t.at })), { text, after, before, exclude });
     return answer(r, 2, (m) => ({ id: m.id, url: `https://x.com/${handle}/status/${m.id.replace(/^x:/, '')}`, text: m.text }));
   }
   if (platform === 'linkedin') {
@@ -435,7 +444,7 @@ async function findComment(platform, page, { postUrl, text, before, exclude = []
   const post = (/\/comments\/([a-z0-9]+)/i.exec(postUrl) || [])[1];
   if (!user || !post) return { found: 0, reason: !user ? 'not signed in to Reddit' : 'not a Reddit post link', used: 2 };
   const tree = await redditGet(page, `/comments/${post}.json?raw_json=1&limit=500&sort=new`);
-  const r = pickOurComment(ourRedditComments(tree.body, { user }), { text, before, exclude });
+  const r = pickOurComment(ourRedditComments(tree.body, { user }), { text, after, before, exclude });
   return answer(r, 3, (m) => ({ id: m.id, url: m.url, text: m.text }));
 }
 
@@ -561,7 +570,7 @@ async function findOwnPosts(platform, page, { wants = [], exclude = [] } = {}) {
   const taken = [...exclude];
   const results = [];
   for (const w of wants) {
-    const r = pickOurComment(candidates, { text: w.text, before: w.before, exclude: taken, score: eitherWay, isExact: (c) => norm(c.text) === norm(w.text) || (norm(c.text).length >= 40 && norm(w.text).startsWith(norm(c.text).replace(/\s*….*$/, ''))) });
+    const r = pickOurComment(candidates, { text: w.text, after: w.after, before: w.before, exclude: taken, score: eitherWay, isExact: (c) => norm(c.text) === norm(w.text) || (norm(c.text).length >= 40 && norm(w.text).startsWith(norm(c.text).replace(/\s*….*$/, ''))) });
     if (r.match) { taken.push(r.match.id); results.push({ key: w.key, found: 1, id: r.match.id, url: urlOf(r.match.id), how: r.how }); }
     else results.push({ key: w.key, found: 0, reason: r.reason === 'not found on the post' ? 'not found among your latest posts' : r.reason.replace('comment of ours on the post', 'post of yours').replace('comment with', 'post with') });
   }

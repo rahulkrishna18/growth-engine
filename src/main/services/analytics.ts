@@ -20,7 +20,8 @@ export function toItem(v: TargetView): EngagementItem {
     id: v.id, kind: v.kind, platform: v.platform, projectId: v.project_id, projectName: v.project_name || (v.project_id ? 'Deleted project' : 'No project'),
     userId: v.user_id, userName: v.user_name || '', text: v.text || '', url: v.item_url || v.page_url, parentUrl: v.parent_url || '',
     publishedAt: v.published_at, state: v.state, note: v.note || '',
-    needsLink: v.kind === 'post' && v.platform !== 'reddit' && !v.external_id, postId: v.kind === 'post' ? v.ref_id : null, extra: fromJson(v.extra, {}), metricsAt: v.metrics_at, nextCheckAt: v.next_check_at, checks: v.checks,
+    needsLink: v.kind === 'post' && v.platform !== 'reddit' && !v.external_id, postId: v.kind === 'post' ? v.ref_id : null,
+    undoable: !!v.by_hand && !v.external_id, extra: fromJson(v.extra, {}), metricsAt: v.metrics_at, nextCheckAt: v.next_check_at, checks: v.checks,
     likes: v.likes, replies: v.replies, shares: v.shares, views: v.views,
   }
 }

@@ -201,6 +201,18 @@ try {
   const laterUrl = await until(async () => withDb((d) => d.prepare("SELECT url FROM created_posts WHERE platform = 'x' ORDER BY created_at DESC").get()?.url), 5000)
   record('A9d', 'Compose (X): Add link afterwards on the posted card; a wrong link is refused, the right one saved in its standard form',
     /isn't a link to a post on X/.test(laterError) && laterUrl === 'https://x.com/Ada/status/555' && !!await until(async () => (await win.locator('[data-compose-add-link="x"]').count()) === 0, 5000), { laterError, laterUrl })
+  // Not posted after all (Compose): a post marked posted without being posted is taken back; its text returns.
+  await win.fill('[data-compose-text="x"]', 'A post I meant to publish but did not.')
+  await win.locator('[data-compose-copy-open="x"]').click()
+  await win.click('[data-compose-mark-posted="x"]')
+  await win.locator('[data-compose-posted="x"]').waitFor({ timeout: 5000 })
+  const markedRow = withDb((d) => d.prepare("SELECT id, created_at, opened_at FROM created_posts WHERE body = 'A post I meant to publish but did not.'").get())
+  await win.click('[data-compose-not-posted-after-all="x"]')
+  const backInEditor = await until(async () => (await win.inputValue('[data-compose-text="x"]')) === 'A post I meant to publish but did not.', 5000)
+  const goneRow = withDb((d) => d.prepare("SELECT COUNT(*) AS n FROM created_posts WHERE body = 'A post I meant to publish but did not.'").get().n)
+  record('A9e', 'Compose: "Not posted after all" takes a post back (no longer recorded) and puts its text back; the copy time was recorded',
+    !!markedRow && markedRow.created_at <= markedRow.opened_at && !!backInEditor && goneRow === 0, { markedRow, goneRow })
+  await win.fill('[data-compose-text="x"]', '')
   await win.click('[data-option="linkedin"]')
 
   await win.click('[data-option="reddit"]')
@@ -282,6 +294,20 @@ try {
   record('A17', 'Refresh reminder in the Inbox after 30 days; "Not now" hides it for a week; nothing read without a click',
     /Reddit writing style was last read from Reddit over 30 days ago/.test(reminder) && refreshOff === true && !!gone && stillGone && Number(snoozed) > Date.now() + 6 * 86_400_000 && readJobs === 0,
     { reminder: reminder.slice(0, 90), refreshOff, gone, stillGone, snoozed, readJobs })
+  // Not posted after all (Inbox): the reply is taken back, the post is new again, the same text can be copied again.
+  await card3.locator('[data-copy-open]').click()
+  await card3.locator('[data-mark-replied]').click()
+  await win.locator('[data-inbox-not-posted]').waitFor({ timeout: 10000 })          // the post left New; the Inbox offers the undo
+  const handRow = withDb((d) => d.prepare('SELECT created_at, posted_at, job_id FROM comments WHERE post_id = ?').get(styled))
+  await win.click('[data-inbox-not-posted]')
+  const undone = await until(async () => withDb((d) => d.prepare('SELECT COUNT(*) AS n FROM comments WHERE post_id = ?').get(styled).n) === 0, 5000)
+  const status3 = withDb((d) => d.prepare('SELECT status FROM discovered_posts WHERE id = ?').get(styled).status)
+  await card3.locator('[data-copy-open]').waitFor({ timeout: 10000 })                // back in New
+  await card3.locator('[data-copy-open]').click()
+  const copiedAgain = await card3.locator('[data-copied]').waitFor({ timeout: 5000 }).then(() => true).catch(() => false)
+  record('A18', 'Inbox: "Not posted after all" takes the reply back (post new again) and the same text can be copied again; the copy time was recorded',
+    !!handRow && handRow.created_at <= handRow.posted_at && handRow.job_id === null && !!undone && status3 === 'new' && copiedAgain, { handRow, status3, copiedAgain })
+  await card3.locator('[data-not-posted]').click()
   await win.click('[data-nav="settings"]')
 
   // ---- the narrow window: the sidebar becomes an icon rail ----

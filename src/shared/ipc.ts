@@ -30,6 +30,9 @@ export const IPC = {
   postsQuery: 'posts:query',
   postsSetStatus: 'posts:setStatus',
   postsMarkReplied: 'posts:markReplied',
+  postsUnmarkReplied: 'posts:unmarkReplied',
+  composeUnmarkPosted: 'compose:unmarkPosted',
+  analyticsUnmark: 'analytics:unmark',
   composeMarkPosted: 'compose:markPosted',
   composeAddLink: 'compose:addLink',
   newsState: 'news:state',
@@ -154,7 +157,9 @@ export interface JsdApi {
     // it and marks the post commented. suggestionId: when the text started as an
     // AI suggestion (recorded with whether it was edited). commentLink: the
     // comment's own link, optional, so it is tracked by its ID at once
-    markReplied(id: string, text: string, suggestionId?: string, commentLink?: string): Promise<Result<DiscoveredPost>>
+    markReplied(id: string, text: string, suggestionId?: string, commentLink?: string, copiedAt?: number): Promise<Result<DiscoveredPost>>
+    // "Not posted after all": a reply marked posted by hand, not found on the site yet.
+    unmarkReplied(commentId: string): Promise<Result>
     discover(projectId: string, platforms?: Platform[]): Promise<Result<DiscoveryResult[]>>
     // A Quick search result kept in a project's inbox (for AI drafts and a tracked reply).
     saveFound(projectId: string, post: FoundPost): Promise<Result<DiscoveredPost>>
@@ -202,13 +207,15 @@ export interface JsdApi {
     estimateDay(day: { from: number; to: number }): Promise<Result<AnalyticsDayEstimate>>
     settings(): Promise<AnalyticsSettings>
     saveSettings(settings: Partial<AnalyticsSettings>): Promise<Result<AnalyticsSettings>>   // administrators
+    unmark(id: string): Promise<Result>   // "Not posted after all" for an item marked posted by hand and not found
   }
   // Writing style per platform (T07): learned only when asked; fromPlatform
   // reads the latest history first (Reddit, X). Style only, never content.
   // A LinkedIn or X post published by the person (Copy & open), marked posted.
   // link: the post's own link, optional, so analytics can track it.
   compose: {
-    markPosted(input: { platform: Platform; text: string; projectId?: string; suggestionId?: string; link?: string }): Promise<Result<{ id: string; url: string | null }>>
+    markPosted(input: { platform: Platform; text: string; projectId?: string; suggestionId?: string; link?: string; copiedAt?: number }): Promise<Result<{ id: string; url: string | null }>>
+    unmarkPosted(postId: string): Promise<Result>   // "Not posted after all" (no link, not found yet)
     // The post's link given afterwards (Compose, Analytics): tracked from the next Check.
     addLink(postId: string, link: string): Promise<Result<{ url: string }>>
   }

@@ -185,7 +185,7 @@ describe('a reply posted by hand and edited on the site', () => {
     db().prepare(`INSERT INTO comments (id, user_id, project_id, platform, post_url, text, status, created_at, posted_at) VALUES ('c6', 'max', 'pm', 'x', 'https://x.com/them/status/444', 'Second reply', 'posted', ?, ?)`).run(NOW - H, NOW - H)
     syncTargets(db(), NOW)
     const find = planDay(db(), { from: startOfDay(NOW), to: startOfDay(NOW, 1), userId: 'max', now: NOW, freshMs: 0 }).x.find
-    expect(find).toEqual([{ targetId: target('comment', 'c6').id, postUrl: 'https://x.com/them/status/444', text: 'Second reply', before: NOW - H }])
+    expect(find).toEqual([{ targetId: target('comment', 'c6').id, postUrl: 'https://x.com/them/status/444', text: 'Second reply', after: null, before: NOW - H }])
     expect(otherCommentIds(db(), 'c6')).toEqual(['x:555'])                   // c3, on the same post
   })
 
@@ -214,7 +214,7 @@ describe('posts published by hand (Copy & open) without a link', () => {
     syncTargets(db(), NOW)
     expect(target('post', 'h1')).toMatchObject({ external_id: '', page_url: '', state: 'active', note: expect.stringMatching(/no link yet/) })
     const plan = planDay(db(), { from: startOfDay(NOW), to: startOfDay(NOW, 1), userId: null, now: NOW, freshMs: 0 })
-    expect(plan.linkedin.findPosts).toEqual([{ targetId: target('post', 'h1').id, text: 'A post published by hand on LinkedIn.', before: NOW - H }])
+    expect(plan.linkedin.findPosts).toEqual([{ targetId: target('post', 'h1').id, text: 'A post published by hand on LinkedIn.', after: null, before: NOW - H }])
     expect(plan.linkedin.read.some((t) => t.ref_id === 'h1')).toBe(false)
     expect(trackedPostIds(db(), 'linkedin')).toContain('urn:li:activity:111')            // li1, so a lookup never takes it
     setPostIdentity(db(), target('post', 'h1').id, { url: 'https://www.linkedin.com/feed/update/urn:li:activity:777/' }, NOW)

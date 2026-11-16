@@ -17,6 +17,7 @@ import { commentFromLink, postFromLink } from './services/comment-link'
 import { insertPublishedPost } from './db/repos/created-posts'
 import { addPostLink } from './db/repos/engagement'
 import { pickDocuments } from './services/documents'
+import { unmarkPost, unmarkReply, unmarkTarget } from './services/by-hand'
 import { dismissNews, draftFromNews, newsState, refreshNews, saveNewsTopics, suggestNewsTopics } from './services/news'
 import { addPastedSamples, learnStyle, removeStyle, snoozeStyleRefresh, styleView, updateStyle } from './services/style'
 import { getTheme, setTheme } from './services/appearance'
@@ -139,7 +140,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   // recorded like a posted comment. With the comment's link it is tracked by
   // its ID at once; otherwise analytics finds it among our comments on the
   // post (also when its text was edited there).
-  handle(IPC.postsMarkReplied, (u, id: string, text: string, suggestionId?: string, commentLink?: string) => {
+  handle(IPC.postsMarkReplied, (u, id: string, text: string, suggestionId?: string, commentLink?: string, copiedAt?: number) => {
     const row = getPostRow(db(), String(id))
     if (!row || !projectFor(u, row.project_id)) return { ok: false, error: 'That post does not exist or is not yours.' }
     const comment = String(text || '').trim()
@@ -149,7 +150,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     if (link && !link.ok) return link
     const suggestion = suggestionId ? getSuggestion(db(), String(suggestionId)) : undefined
     insertComment(db(), {
-      userId: u.id, projectId: row.project_id, postId: row.id, platform, postUrl: row.url, text: comment, status: 'posted', jobId: null, at: Date.now(),
+      userId: u.id, projectId: row.project_id, postId: row.id, platform, postUrl: row.url, text: comment, status: 'posted', jobId: null, at: Date.now(), createdAt: Number(copiedAt) || undefined,
       suggestionId: suggestion ? suggestion.id : null, edited: suggestion ? comment !== (suggestion.comment || '').trim() : null,
       ...(link?.ok ? { externalId: link.value.id, commentUrl: link.value.url, idSource: 'pasted' as const } : {}),
     })
@@ -160,7 +161,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   })
   // A LinkedIn or X post the person copied, published themselves and marked
   // posted: recorded for reports; with its link, analytics tracks it too.
-  handle(IPC.composeMarkPosted, (u, input: { platform: Platform; text: string; projectId?: string; suggestionId?: string; link?: string }) => {
+  handle(IPC.composeMarkPosted, (u, input: { platform: Platform; text: string; projectId?: string; suggestionId?: string; link?: string; copiedAt?: number }) => {
     const platform = input?.platform
     if (platform !== 'linkedin' && platform !== 'x') return { ok: false, error: 'Choose LinkedIn or X.' }
     const body = String(input.text || '').trim()
@@ -169,10 +170,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     const link = String(input.link || '').trim() ? postFromLink(platform, String(input.link)) : null
     if (link && !link.ok) return link
     const suggestion = input.suggestionId ? getSuggestion(db(), String(input.suggestionId)) : undefined
-    const id = insertPublishedPost(db(), { userId: u.id, projectId: input.projectId || null, platform, body, url: link?.ok ? link.value : null, aiSuggestionId: suggestion ? suggestion.id : null })
+    const id = insertPublishedPost(db(), { userId: u.id, projectId: input.projectId || null, platform, body, url: link?.ok ? link.value : null, aiSuggestionId: suggestion ? suggestion.id : null, copiedAt: Number(input.copiedAt) || undefined })
     logActivity(db(), { userId: u.id, userName: u.name, projectId: input.projectId || undefined, platform, action: 'post_marked_posted', entityType: 'post', entityId: id })
     return { ok: true, value: { id, url: link?.ok ? link.value : null } }
   })
+  handle(IPC.postsUnmarkReplied, (u, commentId: string) => unmarkReply(u, String(commentId)))
+  handle(IPC.composeUnmarkPosted, (u, postId: string) => unmarkPost(u, String(postId)))
+  handle(IPC.analyticsUnmark, (u, id: string) => unmarkTarget(u, String(id)))
   handle(IPC.composeAddLink, (u, postId: string, link: string) => {
     const row = db().prepare("SELECT platform, user_id FROM created_posts WHERE id = ? AND platform IN ('linkedin', 'x')").get(String(postId)) as { platform: Platform; user_id: string | null } | undefined
     if (!row || (u.role !== 'admin' && row.user_id !== u.id)) return { ok: false, error: 'That post does not exist or is not yours.' }

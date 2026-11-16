@@ -252,11 +252,11 @@ module.exports = function commandsFor({ platform, electron }) {
     // Analytics: a comment of ours we have no ID for (posted by hand, or before
     // comment IDs were saved), among our account's comments on the post. Only
     // a sure match counts.
-    async findComment({ postUrl, text, before, exclude }) {
+    async findComment({ postUrl, text, after, before, exclude }) {
       if (!postUrl || !String(text || '').trim()) fail('A post link and the comment text are needed.', 'BAD_INPUT');
       await requireSession(platform);
       return onPage((page) => engagementCollectors.findComment(platform, page, {
-        postUrl, text: String(text), before: Number(before) || null, exclude: Array.isArray(exclude) ? exclude.map(String) : [],
+        postUrl, text: String(text), after: Number(after) || null, before: Number(before) || null, exclude: Array.isArray(exclude) ? exclude.map(String) : [],
       }));
     },
 
@@ -273,7 +273,7 @@ module.exports = function commandsFor({ platform, electron }) {
       const list = (Array.isArray(wants) ? wants : []).filter((w) => w && w.key && String(w.text || '').trim());
       if (!list.length) return { results: [], used: 0 };
       await requireSession(platform);
-      return onPage((page) => engagementCollectors.findOwnPosts(platform, page, { wants: list.map((w) => ({ key: String(w.key), text: String(w.text), before: Number(w.before) || null })), exclude: Array.isArray(exclude) ? exclude.map(String) : [] }));
+      return onPage((page) => engagementCollectors.findOwnPosts(platform, page, { wants: list.map((w) => ({ key: String(w.key), text: String(w.text), after: Number(w.after) || null, before: Number(w.before) || null })), exclude: Array.isArray(exclude) ? exclude.map(String) : [] }));
     },
 
     // Health check (the POC's feasibility run, for this platform): is the

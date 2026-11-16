@@ -74,7 +74,7 @@ async function findOne(platform: Platform, need: DayPlan['find'][number], userId
   const exclude = t ? otherCommentIds(db(), t.ref_id) : []
   const r = await jobQueue().enqueue<{ found: number; id?: string; url?: string; text?: string; how?: string; reason?: string; used?: number }>({
     kind: 'findComment', platform, background: true, label: `Find our comment · ${PLATFORM_LABEL[platform]}`,
-    args: { postUrl: need.postUrl, text: need.text, before: need.before, exclude, limit: FIND_COST }, ...(userId ? { userId } : {}),
+    args: { postUrl: need.postUrl, text: need.text, after: need.after, before: need.before, exclude, limit: FIND_COST }, ...(userId ? { userId } : {}),
   })
   if (!r.ok) return FIND_COST
   setCommentIdentity(db(), need.targetId, r.value.found === 1 ? { id: r.value.id, url: r.value.url, text: r.value.text } : { reason: r.value.reason })
@@ -89,7 +89,7 @@ const FIND_POSTS_COST: Record<Platform, number> = { linkedin: 3, x: 2, reddit: 0
 async function findPostsOf(platform: Platform, wants: DayPlan['findPosts'], userId?: string): Promise<number> {
   const r = await jobQueue().enqueue<{ results: { key: string; found: number; url?: string; how?: string; reason?: string }[]; used?: number; seen?: unknown }>({
     kind: 'findPosts', platform, background: true, label: `Find your posts · ${PLATFORM_LABEL[platform]} · ${wants.length}`,
-    args: { wants: wants.map((w) => ({ key: w.targetId, text: w.text, before: w.before })), exclude: trackedPostIds(db(), platform), limit: FIND_POSTS_COST[platform] }, ...(userId ? { userId } : {}),
+    args: { wants: wants.map((w) => ({ key: w.targetId, text: w.text, after: w.after, before: w.before })), exclude: trackedPostIds(db(), platform), limit: FIND_POSTS_COST[platform] }, ...(userId ? { userId } : {}),
   })
   if (!r.ok) { log(`[analytics] ${PLATFORM_LABEL[platform]} posts without a link: ${r.error}`, 'warn'); return FIND_POSTS_COST[platform] }
   for (const res of r.value.results || []) setPostIdentity(db(), res.key, res.found ? { url: res.url } : { reason: res.reason })

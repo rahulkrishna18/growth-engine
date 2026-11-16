@@ -223,7 +223,7 @@ describe('discovered posts', () => {
     const c = { userId: ann.id, projectId, postId: id, platform: 'reddit' as const, postUrl: 'u', text: 'Try a shared inbox.', status: 'posted' as const, jobId: 'job-1', at: 5 }
     expect(insertComment(db(), c)).toBe(true)
     expect(insertComment(db(), c)).toBe(false) // same job again
-    expect(getPost(db(), id)!.myComments).toEqual([{ text: 'Try a shared inbox.', status: 'posted', at: 5 }])
+    expect(getPost(db(), id)!.myComments).toMatchObject([{ text: 'Try a shared inbox.', status: 'posted', at: 5 }])
     applyRedditCounts(db(), id, { score: 42, comments: 7, createdUtc: 1_700_000_000 })
     expect(getPost(db(), id)).toMatchObject({ counts: { likes: 42, comments: 7 }, postedAt: 1_700_000_000_000, postedAtApprox: false })
   })
