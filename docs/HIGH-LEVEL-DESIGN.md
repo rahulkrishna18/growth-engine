@@ -109,7 +109,7 @@ Vitest + Playwright for Electron.
 |---|---|---|
 | **App accounts & roles** | Local sign-up/sign-in, administrator and members, people switched off (never deleted). | bcrypt passwords; lockout after 10 failures in 15 min; sessions stored as hashes; "keep me signed in" token encrypted in the key store. Data visibility (own vs everyone's) enforced in the main process. |
 | **Social accounts** | Connect LinkedIn, Reddit, X in a normal sign-in window; status checked at start-up and every 30 min. | One persistent session per platform; cookies handed to the automation host after sign-in; that platform's jobs pause during sign-in. |
-| **Projects** | What to look for and what AI may say: description, context (facts), brand rules, two keyword boxes, leave-out words, Strict/Broad matching, per-platform search phrases and filters. | At most **5 search phrases** per platform and **20 posts per phrase**; a project cannot be saved without something to search. New projects default to **Broad** matching. |
+| **Projects** | What to look for and what AI may say: description, context (facts), brand rules, two keyword boxes, leave-out words, AI match/Broad/Strict matching, per-platform search phrases and filters. | At most **5 search phrases** per platform and **20 posts per phrase**; a project cannot be saved without something to search. New projects default to **Broad** matching. |
 | **Writing style** | AI drafts replies and posts in the person's own English style (grammar, sentence length, vocabulary, word choice), never their content. | Per platform, opt-in (Settings). Measured on the Mac; one AI call describes it without quotes, topics or names. Learned only from the person's own posts and comments read from LinkedIn, Reddit or X (on Learn, or an accepted refresh suggested after 30 days, also in Inbox and Compose) or pasted; never from posts made in the app (often AI drafts). Every draft checked for 6 words copied in a row. |
 | **News** | Recent news for a project, ranked for its audience, turned into posts. | Google News RSS (free) for 5 AI-suggested, editable news topics, last 7 days, only on Refresh (reused for 30 minutes); newest 20 per topic, merged by headline, leave-out words removed; one AI request ranks up to 30 (relevance, why, angle); drafts know only the headline, link the source and list the news to check. |
 | **AI project setup** | Fills a new project from the product's website **or** its documents (PDF, DOCX, TXT, MD), one or the other so two products are never mixed, for the user to review. | Website or documents read locally (sections 5.1 and 7); only the documents' text goes into **one** AI call, and the files are not kept; nothing saved until the user creates the project. |
@@ -164,7 +164,9 @@ sequenceDiagram
 **Keyword rules.** A keyword matches as a whole word or phrase, ignoring
 case, with singular and plural treated alike. **Strict** needs a word from
 both boxes; **Broad** needs a word from box 1, and box 2 ranks posts higher.
-Any leave-out word drops the post.
+**AI match** (T17, the default for new projects) keeps every post whatever
+words it uses: the boxes only highlight, and the AI's match score (T02)
+decides what Discovery shows. Any leave-out word drops the post in every mode.
 
 ### 5.3 Drafting and posting a reply
 

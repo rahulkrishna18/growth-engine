@@ -40,7 +40,7 @@ before it was built. Where a number cannot be read reliably, the app shows
 |---|---|---|
 | X | The post or reply page; X's own data for it (`TweetDetail`) has exact counts. | 1 page per item |
 | LinkedIn | The post page; LinkedIn's page data has `ReactionType_<TYPE>_<urn>`, `commentCount-<urn>`, `repostCount-<urn>` for the post and `ReactionType_…`, `replyCountBinding-<comment urn>` for each comment. | **1 page per post page** (covers our post and our comments on it) |
-| Reddit | Its API: `/api/info.json` for up to 100 posts and comments at once; `/comments/<post>/_/<comment>.json` for one comment's replies. | 1 request per 100 items + 1 per comment |
+| Reddit | Our own profile pages (T18, D10): `old.reddit.com/user/me/comments/` and `/submitted/`, newest 100 each, read in the page: score for comments and posts, comment count for posts. A comment's reply count is not on the profile (N/A). Since mid-November 2026 Reddit answers HTTP 403 to its `.json` data endpoints, which the app used before. | 1 page for comments + 1 page for posts per Check |
 
 LinkedIn's `reactionsCount` is a computed expression in the page data, not a
 number; reading it loosely picked up the *next* key's number. The app sums the
@@ -58,7 +58,7 @@ each one up once.
 |---|---|---|
 | X | From X's own response to the reply (`CreateTweet`): the new tweet's ID. | On the post: our account, the same visible text, replying to that post. |
 | LinkedIn | On the post page: the comment element `replaceableComment_urn:li:comment:(…)` that holds our text and is written by our profile, and was not there before posting. | The same, on the post page. |
-| Reddit | The thread's comments (API): ours, with the same text, not there before posting. | The same. |
+| Reddit | Our profile's comments page: ours on that post, with the same text, not there before posting (T18). | The same. |
 
 **Rule:** an ID is saved only for a **sure** match among our account's
 comments on that post (on X, replies to that post), leaving out comments of

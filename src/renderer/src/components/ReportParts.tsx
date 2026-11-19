@@ -2,7 +2,7 @@
 // of counts, simple SVG charts (no chart library) and the expandable action row.
 import { useState, type ReactNode } from 'react'
 import { ChevronDown, ExternalLink, Sparkles } from 'lucide-react'
-import { PLATFORM_LABEL, type ReportCounts, type ReportGroup, type ReportRow } from '@shared/types'
+import { MATCH_LABEL, PLATFORM_LABEL, matchLevel, type ReportCounts, type ReportGroup, type ReportRow } from '@shared/types'
 import { ACTION_LABEL, COUNT_LABEL, PROMOTION_TEXT, STATUS_LABEL, stamp } from '@shared/report-labels'
 import { exactTime, timeAgo } from '../lib/format'
 import { Badge, PlatformMark, cx } from './ui'
@@ -162,8 +162,7 @@ export function ActionRow({ row, showPerson }: { row: ReportRow; showPerson: boo
                 </span>
               </Detail>
             )}
-            {row.aiSummary && <Detail label="AI summary of the post">{row.aiSummary}</Detail>}
-            {row.whyPost && <Detail label="Why this post?">{row.whyPost}</Detail>}
+            {row.match && <Detail label={`${MATCH_LABEL[matchLevel(row.match.score)]} · ${row.match.score}`}>{row.match.why ? `Why it matches: ${row.match.why}` : ''}</Detail>}
             {row.error && !row.ok && <Detail label="What went wrong">{row.error}</Detail>}
           </div>
           <div className="grid content-start gap-3">

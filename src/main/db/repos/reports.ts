@@ -12,17 +12,13 @@ const COMMENTS = `
 SELECT c.id, c.platform, c.project_id, c.user_id, c.post_url, c.text, c.status, c.error_message, c.created_at, COALESCE(c.posted_at, c.created_at) AS at, c.edited,
        pr.name AS project_name, pr.deleted_at AS project_deleted, u.name AS user_name,
        p.id AS p_id, p.title AS p_title, p.body AS p_body, p.author AS p_author, p.community AS p_community, p.posted_at AS p_posted_at,
-       p.posted_at_approx AS p_approx, p.first_seen_at AS p_found,
-       s.comment AS ai_draft, s.why_comment, s.promotion_type,
-       a.summary AS ai_summary, a.why_post
+       p.posted_at_approx AS p_approx, p.first_seen_at AS p_found, p.match_score AS p_match, p.match_why AS p_match_why,
+       s.comment AS ai_draft, s.why_comment, s.promotion_type
 FROM comments c
 LEFT JOIN projects pr ON pr.id = c.project_id
 LEFT JOIN users u ON u.id = c.user_id
 LEFT JOIN discovered_posts p ON p.id = c.post_id
 LEFT JOIN ai_suggestions s ON s.id = c.suggestion_id
-LEFT JOIN ai_suggestions a ON a.id = (
-  SELECT x.id FROM ai_suggestions x WHERE x.post_id = c.post_id AND x.kind = 'analysis' AND x.created_at <= COALESCE(c.posted_at, c.created_at)
-  ORDER BY x.created_at DESC LIMIT 1)
 WHERE COALESCE(c.posted_at, c.created_at) >= ? AND COALESCE(c.posted_at, c.created_at) < ?`
 
 // Reddit drafts that were never posted (still open, cancelled) are not actions.
@@ -60,7 +56,7 @@ function base(r: Record<string, unknown>): Omit<ReportRow, 'id' | 'action' | 'st
   return {
     at: Number(r.at), platform: platformOf(r.platform), projectId: (r.project_id as string) ?? null, projectName: projectLabel(r.project_name, r.project_deleted),
     userId: (r.user_id as string) ?? null, userName: str(r.user_name) || 'Unknown person', replyTo: null,
-    aiSummary: '', whyPost: '', whyComment: '', aiDraft: '', promotionType: '', edited: null, title: '', community: '', checkedAt: null, error: '',
+    match: null, whyComment: '', aiDraft: '', promotionType: '', edited: null, title: '', community: '', checkedAt: null, error: '',
   }
 }
 
@@ -70,7 +66,7 @@ export function reportRows(db: DB, from: number, to: number): ReportRow[] {
     rows.push({
       ...base(r), id: `comment:${r.id}`, action: 'comment', status: str(r.status), ok: r.status === 'posted', url: str(r.post_url), text: str(r.text),
       replyTo: r.p_id ? { title: str(r.p_title), text: str(r.p_body), author: str(r.p_author), community: str(r.p_community), postedAt: (r.p_posted_at as number) ?? null, postedAtApprox: !!r.p_approx, foundAt: (r.p_found as number) ?? null } : null,
-      aiSummary: str(r.ai_summary), whyPost: str(r.why_post), whyComment: str(r.why_comment), aiDraft: str(r.ai_draft), promotionType: str(r.promotion_type),
+      match: typeof r.p_match === 'number' ? { score: r.p_match, why: str(r.p_match_why) } : null, whyComment: str(r.why_comment), aiDraft: str(r.ai_draft), promotionType: str(r.promotion_type),
       edited: r.edited === null || r.edited === undefined ? null : !!r.edited, error: str(r.error_message),
     })
   }

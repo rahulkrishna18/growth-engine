@@ -35,6 +35,7 @@ function seed(): void {
   post.run('post1', 'ada', 'pa', 'linkedin', 'li:1', 'https://www.linkedin.com/feed/update/urn:li:activity:1', 'Title <script>alert(1)</script>', 'Our backlog keeps growing.', 'Asha', 'h1', D(-3, 10), D(-3, 10))
   post.run('post2', 'max', 'pm', 'reddit', 't3_2', 'https://www.reddit.com/r/sysadmin/comments/2', 'Helpdesk for five?', 'Small team.', 'u/quiet', 'h2', D(-1, 9), D(-1, 9))
   post.run('post3', 'ada', 'pa', 'x', 'x:3', 'https://x.com/a/status/3', '', 'Old post', 'Dev', 'h3', D(-20, 9), D(-20, 9))
+  d.prepare("UPDATE discovered_posts SET match_score = 85, match_why = 'Asks about a backlog.' WHERE id = 'post1'").run()
   const s = (row: Record<string, unknown>, at: number): string => insertSuggestion(d, { model: 'm', ...row } as Parameters<typeof insertSuggestion>[1], tokens, at)
   const s1 = s({ kind: 'analysis', post_id: 'post1', project_id: 'pa', user_id: 'ada', platform: 'linkedin', summary: 'Sum1', why_post: 'Why1', fit_strength: 'strong', relevance_score: 80, comment: 'Draft1', why_comment: 'WC1', promotion_type: 'non_promotional', angle: 'answer' }, D(-2, 10))
   const s2 = s({ kind: 'analysis', post_id: 'post2', project_id: 'pm', user_id: 'max', platform: 'reddit', summary: 'Sum2', why_post: 'Why2', fit_strength: 'moderate', relevance_score: 60, comment: 'Draft2', why_comment: 'WC2', promotion_type: 'subtle_promotion', angle: 'answer' }, D(-1, 10))
@@ -83,7 +84,7 @@ describe('reports', () => {
     const r = buildReport(db(), admin, week, undefined, NOW)
     if (!r.ok) throw new Error(r.error)
     const by = (id: string): ReportRow => r.value.rows.find((x) => x.id === id)!
-    expect(by('comment:c1')).toMatchObject({ aiSummary: 'Sum1', whyPost: 'Why1', aiDraft: 'Draft1', whyComment: 'WC1', edited: true, replyTo: { author: 'Asha', foundAt: D(-3, 10) }, projectName: 'Helpdesk Copilot', userName: 'Ada Admin' })
+    expect(by('comment:c1')).toMatchObject({ match: { score: 85, why: 'Asks about a backlog.' }, aiDraft: 'Draft1', whyComment: 'WC1', edited: true, replyTo: { author: 'Asha', foundAt: D(-3, 10) }, projectName: 'Helpdesk Copilot', userName: 'Ada Admin' })
     expect(by('comment:c2')).toMatchObject({ edited: false, promotionType: 'subtle_promotion' })
     expect(by('comment:c3')).toMatchObject({ ok: false, status: 'failed', edited: null, error: 'Not signed in to X.' })
     expect(by('post:cp1')).toMatchObject({ edited: false, aiDraft: 'AI LinkedIn post', whyComment: 'Why the draft', status: 'published' })
@@ -148,6 +149,9 @@ describe('report files', () => {
     expect(csv.split('\r\n').filter((l) => /^\d{4}-\d\d-\d\d \d\d:\d\d,/.test(l))).toHaveLength(10)
     expect(csv).toContain('"Final 1, with ""quotes""\nand a second line"')
     expect(csv).toContain(`"'=HYPERLINK(""http://example.com"")"`)
+    expect(csv).toContain('Replied to: match score,Replied to: why it matches')
+    expect(csv).toContain('Strong match · 85,Asks about a backlog.')
+    expect(csv).not.toContain('Why this post')
     expect(csvCell('-1')).toBe("'-1")
     expect(csvCell('@me')).toBe("'@me")
     expect(csvCell('plain')).toBe('plain')
@@ -162,6 +166,8 @@ describe('report files', () => {
     expect(html).toContain('Actions (10)')
     expect((html.match(/class="entry"/g) || []).length).toBe(10)
     expect(html).toContain('By person')
+    expect(html).toContain('Strong match · 85</span> Why it matches: Asks about a backlog.')
+    expect(html).not.toContain('Why this post')
   })
 })
 
@@ -188,16 +194,14 @@ describe('dashboard', () => {
 })
 
 describe('inbox AI filters', () => {
-  it('has a draft or not, fit, mentions; best fit first; unknown values ignored', () => {
+  it('has a draft or not, mentions; best fit first; unknown values (and the old fit filters) ignored', () => {
     const q = (extra: Record<string, unknown>): string[] => queryPosts(db(), { projectId: 'pa', status: 'all', ...extra }).items.map((p) => p.id)
     expect(q({ ai: 'drafted' })).toEqual(['post1'])
     expect(q({ ai: 'not_drafted' })).toEqual(['post3'])
-    expect(q({ ai: 'strong' })).toEqual(['post1'])
-    expect(q({ ai: 'weak' })).toEqual([])
+    expect(q({ ai: 'strong' }).sort()).toEqual(['post1', 'post3'])   // replaced by the match filter (T02)
     expect(q({ ai: 'mentions' })).toEqual([])
     insertSuggestion(db(), { kind: 'analysis', post_id: 'post3', project_id: 'pa', model: 'm', fit_strength: 'weak', relevance_score: 95, comment: 'c', promotion_type: 'subtle_promotion' } as Parameters<typeof insertSuggestion>[1], tokens, D(0, 12))
     expect(q({ ai: 'mentions' })).toEqual(['post3'])
-    expect(q({ ai: 'moderate_up' })).toEqual(['post1'])
     expect(q({ sort: 'fit' })).toEqual(['post3', 'post1'])
     expect(q({ ai: '__proto__', sort: 'constructor' }).sort()).toEqual(['post1', 'post3'])
   })

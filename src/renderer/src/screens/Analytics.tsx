@@ -36,16 +36,19 @@ const STATE: Record<EngagementItem['state'], { text: string; tone: 'ok' | 'neutr
 }
 const fmt = (n: number | null): string => (n === null ? 'N/A' : n.toLocaleString('en-US'))
 const engagement = (m: { likes: number | null; replies: number | null; shares: number | null }): number => (m.likes ?? 0) + (m.replies ?? 0) + (m.shares ?? 0)
-function change(now: number | null, before: number | null): string {
+function change(now: number | null, before: number | null, than = 'the day before'): string {
   if (now === null) return 'not given by these platforms'
-  if (before === null || before === now) return before === now ? 'same as the day before' : ''
-  return `${now > before ? '↑' : '↓'} ${Math.abs(now - before).toLocaleString('en-US')} vs the day before`
+  if (before === null || before === now) return before === now ? `same as ${than}` : ''
+  return `${now > before ? '↑' : '↓'} ${Math.abs(now - before).toLocaleString('en-US')} vs ${than}`
 }
 
 export function Analytics({ visible }: { visible: boolean }) {
   const { projects } = useStore()
   const today = dayOf(Date.now())
   const [day, setDay] = useState(today)
+  // One day (checked with Check) or the last 7 days up to today (the numbers last read).
+  const [period, setPeriod] = useState<'day' | 'week'>('day')
+  const week = period === 'week'
   const [check, setCheck] = useState<AnalyticsCheckState | null>(null)
   const [estimate, setEstimate] = useState<AnalyticsDayEstimate | null>(null)
   const [kinds, setKinds] = useState<Kinds>('all')
@@ -56,12 +59,14 @@ export function Analytics({ visible }: { visible: boolean }) {
   const [open, setOpen] = useState<string | null>(null)
 
   const query = useMemo((): AnalyticsQuery => {
-    const from = dayStart(day)
+    const from = week ? dayStart(shiftDay(today, -6)) : dayStart(day)
     return {
-      from, to: startOfDay(from, 1), projectId: projectId || undefined, platforms,
+      from, to: week ? startOfDay(dayStart(today), 1) : startOfDay(from, 1), projectId: projectId || undefined, platforms,
       kinds: kinds === 'all' ? undefined : [kinds],
     }
-  }, [day, projectId, platforms, kinds])
+  }, [week, today, day, projectId, platforms, kinds])
+  const than = week ? 'the 7 days before' : 'the day before'
+  const when = week ? 'in the last 7 days' : `on ${longDate(day)}`
   const load = useCallback(async () => {
     const r = await window.jsd.analytics.get(query)
     if (r.ok) { setData(r.value); setError('') } else setError(r.error)
@@ -92,18 +97,21 @@ export function Analytics({ visible }: { visible: boolean }) {
 
   return (
     <div>
-      <PageHeader title="Analytics" subtitle="Engagement on the posts and comments you published on one day, read from your connected accounts on this computer. N/A means the platform does not show that number." />
+      <PageHeader title="Analytics" subtitle="Engagement on the posts and comments you published on one day or in the last 7 days, read from your connected accounts on this computer. N/A means the platform does not show that number." />
 
       <Card className="mb-5">
         <div className="flex flex-wrap items-end gap-3">
-          <div><span className="mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-400">Published on</span>
+          <div><span className="mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-400">Published</span>
+            <Segmented value={period} onChange={setPeriod} options={[{ value: 'day', label: 'One day' }, { value: 'week', label: 'Last 7 days' }]} />
+          </div>
+          {!week && <div><span className="mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-400">Published on</span>
             <div className="flex items-center gap-1">
               <Button variant="secondary" icon={<ChevronLeft className="size-4" />} onClick={() => setDay(shiftDay(day, -1))} title="The day before" aria-label="The day before" data-analytics-prev />
               <Input type="date" value={day} max={today} onChange={(e) => { if (e.target.value) setDay(e.target.value > today ? today : e.target.value) }} className="w-40" data-analytics-day />
               <Button variant="secondary" icon={<ChevronRight className="size-4" />} disabled={day >= today} onClick={() => setDay(shiftDay(day, 1))} title="The day after" aria-label="The day after" data-analytics-next />
               {day !== today && <Button variant="ghost" onClick={() => setDay(today)} data-analytics-today>Today</Button>}
             </div>
-          </div>
+          </div>}
           <div><span className="mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-400">Show</span>
             <Segmented value={kinds} onChange={setKinds} options={[{ value: 'all', label: 'Posts and comments' }, { value: 'post', label: 'Posts' }, { value: 'comment', label: 'Comments' }]} />
           </div>
@@ -125,13 +133,15 @@ export function Analytics({ visible }: { visible: boolean }) {
         </div>
       </Card>
 
-      <CheckStatus check={check} estimate={estimate} day={day} onCheck={() => { void runCheck() }} />
+      {week
+        ? <div className="mb-5" data-analytics-week-note><Notice tone="neutral">Showing the numbers last read for everything published in the last 7 days. Check reads one day at a time: choose “One day” and a day to read its numbers again.</Notice></div>
+        : <CheckStatus check={check} estimate={estimate} day={day} onCheck={() => { void runCheck() }} />}
       {error && <div className="mb-4"><Notice tone="bad">{error}</Notice></div>}
       {data && (
         <>
           <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-5" data-analytics-tiles>
-            <Tile label="Tracked" value={data.totals.tracked} sub={`${data.totals.items} published${data.untrackable ? ` · ${data.untrackable} untrackable` : ''}`} hint="Posts and comments published on this day whose numbers have been read at least once" />
-            {METRICS.map((k) => <Tile key={k} label={COLUMN[k].label} value={fmt(data.totals[k])} sub={change(data.totals[k], data.previous[k])} hint={COLUMN[k].hint} />)}
+            <Tile label="Tracked" value={data.totals.tracked} sub={`${data.totals.items} published${data.untrackable ? ` · ${data.untrackable} untrackable` : ''}`} hint={`Posts and comments published ${week ? 'in these 7 days' : 'on this day'} whose numbers have been read at least once`} />
+            {METRICS.map((k) => <Tile key={k} label={COLUMN[k].label} value={fmt(data.totals[k])} sub={change(data.totals[k], data.previous[k], than)} hint={COLUMN[k].hint} />)}
           </div>
 
           <div className="mb-5 grid gap-5 lg:grid-cols-2">
@@ -161,7 +171,7 @@ export function Analytics({ visible }: { visible: boolean }) {
                   ))}
                 </tbody>
               </table>
-            ) : <div className="px-5 pb-6 pt-2 text-[12.5px] text-zinc-500">Nothing published on {longDate(day)}. Comments you post from Discovery and posts you publish from Compose appear here, on the day they were published.</div>}
+            ) : <div className="px-5 pb-6 pt-2 text-[12.5px] text-zinc-500">Nothing published {when}. Comments you post from Discovery and posts you publish from Compose appear here, on the day they were published.</div>}
           </Card>
 
         </>

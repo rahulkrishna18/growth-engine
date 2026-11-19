@@ -69,9 +69,9 @@ export function cleanProjectInput(input: Partial<ProjectInput>): Result<ProjectI
     ok: true,
     value: {
       name, description: text(input.description, 2000), context: text(input.context, 8000), brandRules: text(input.brandRules, 4000),
-      matchingMode: pick(input.matchingMode, ['strict', 'high_recall'] as const, 'strict') as MatchingMode,
+      matchingMode: pick(input.matchingMode, ['strict', 'high_recall', 'ai'] as const, 'strict') as MatchingMode,
       requiredKeywordGroups: cleanGroups(input.requiredKeywordGroups), excludeKeywords: cleanStrings(input.excludeKeywords),
-      autoGenerate: !!input.autoGenerate, platforms,
+      autoGenerate: !!input.autoGenerate, webSearch: input.webSearch !== false, platforms,
     },
   }
 }

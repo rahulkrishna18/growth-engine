@@ -3,7 +3,7 @@
 // Refresh now reads one item. There are no automatic background checks.
 // The platform's worker reads the numbers (job kinds 'engagement'
 // and 'findComment', background, read-only), within a daily limit per
-// platform (LinkedIn and X: page loads; Reddit: API requests). User actions
+// platform (page loads; Reddit: its profile pages, T18). User actions
 // always go first: these are background jobs, one analytics job per platform
 // at a time, and nothing runs while a platform is signed out or signing in.
 // Comments posted before their IDs were saved are looked up once by their

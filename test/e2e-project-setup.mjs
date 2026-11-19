@@ -124,7 +124,7 @@ try {
   await win.waitForSelector('[data-project-name]', { timeout: 10000 })
   const saved = (await win.evaluate(() => window.jsd.projects.list()))[0]
   record('S10', 'The reviewed, edited setup is saved as the project', saved?.name === 'Acme Helpdesk (reviewed)' && saved.platforms.reddit.searchQueries.length === 5 && saved.platforms.reddit.searchQueries[4] === 'shared inbox recommendation' && fullCount === '5 of 5'
-    && saved.platforms.x.enabled && saved.requiredKeywordGroups.length === 2 && saved.matchingMode === 'high_recall', saved && { name: saved.name, reddit: saved.platforms.reddit.searchQueries, fullCount })
+    && saved.platforms.x.enabled && saved.requiredKeywordGroups.length === 2 && saved.matchingMode === 'ai', saved && { name: saved.name, reddit: saved.platforms.reddit.searchQueries, fullCount, matchingMode: saved.matchingMode })
   const usage = await win.evaluate(() => window.jsd.ai.status())
   record('S11', 'One AI request is counted for the setup', usage.usage?.day?.calls === 1 && usage.usage.day.failures === 0, usage.usage?.day)
 
@@ -220,6 +220,29 @@ try {
     return r.ok ? { phrases: r.value.platforms.x.searchQueries.length, limit: r.value.platforms.x.filters.limit } : r
   })
   record('S14', 'The main process keeps at most 5 phrases and 20 posts per phrase, whatever is sent', api.phrases === 5 && api.limit === 20, api)
+
+  // ---- Reshuffle search phrases (T19) ----
+  const shown = await win.locator('[data-project-name]').allTextContents()
+  await win.locator('[data-edit-project]').nth(shown.findIndex((n) => /Acme Helpdesk \(reviewed\)/.test(n))).click()
+  await win.waitForSelector('[data-reshuffle]', { timeout: 10000 })
+  const redditNow = async () => win.evaluate(() => [1, 2, 3, 4, 5].map((i) => document.querySelector(`[data-field="queries-reddit-${i}"]`).value))
+  const before = await redditNow()
+  await win.click('[data-reshuffle]')
+  await win.waitForSelector('[data-reshuffled]', { timeout: 10000 })
+  const after = await redditNow()
+  const fresh = after.filter(Boolean)
+  record('S22', 'Reshuffle fills the platform with new simple phrases: none of the old ones, none longer than 5 words',
+    fresh.length >= 3 && fresh.every((q) => !before.includes(q) && q.split(/\s+/).length <= 5) && !fresh.includes('a far too long search phrase about many things'), { before, after })
+  await win.click('[data-reshuffle-undo]')
+  const undone = await redditNow()
+  record('S23', '"Put the old ones back" restores the phrases from before the reshuffle', JSON.stringify(undone) === JSON.stringify(before), undone)
+  await win.fill('[data-field="description"]', '')
+  await win.fill('[data-field="context"]', '')
+  const off = await win.locator('[data-reshuffle]').isDisabled()
+  const noFacts = await win.evaluate(() => window.jsd.ai.suggestPhrases({ platform: 'x', name: 'A', description: '', context: '', current: [] }))
+  record('S24', 'Reshuffle needs a description or context (button off, request refused)', off && !noFacts.ok && /description or context/.test(noFacts.error), { off, noFacts })
+  const stored = (await win.evaluate(() => window.jsd.projects.list())).find((p) => /Acme Helpdesk/.test(p.name))
+  record('S25', 'Reshuffle saves nothing by itself', JSON.stringify(stored.platforms.reddit.searchQueries) === JSON.stringify(before.filter(Boolean)), stored.platforms.reddit.searchQueries)
 } finally {
   await app.close().catch(() => {})
   server.close()

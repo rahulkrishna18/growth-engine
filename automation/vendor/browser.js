@@ -308,6 +308,17 @@ function linkedInProfile(text) {
   const profileHeadline = /^(?:\d+\s*[smhdwy]|follow|like|comment|repost|send)$/i.test(candidate) ? '' : candidate;
   return { author, profileHeadline };
 }
+// Runs in the page on one search card: "13 reactions", "4 comments",
+// "1 repost" from the labels of its count buttons and links.
+function linkedInCountLabels(card) {
+  const out = [];
+  for (const el of card.querySelectorAll('[aria-label], [title]')) {
+    const label = `${el.getAttribute('aria-label') || el.getAttribute('title') || ''}`.replace(/\s+/g, ' ').trim();
+    const m = /^(\d[\d,.]*\s*[KkMm]?)\s+(reactions?|likes?|comments?|reposts?)\b/i.exec(label);
+    if (m && !out.some((l) => l.endsWith(` ${m[2].toLowerCase()}`))) out.push(`${m[1]} ${m[2].toLowerCase()}`);
+  }
+  return out;
+}
 function linkedInUrl(url) {
   try {
     const parsed = new URL(url);
@@ -343,16 +354,56 @@ function buildRedditSearchUrl(query, options = {}) {
     ? `https://www.reddit.com/r/${encodeURIComponent(subreddit)}/search/?${params.toString()}`
     : `https://www.reddit.com/search/?${params.toString()}`;
 }
-function buildRedditListingUrl(query, options = {}) {
+// Reddit's classic search page (old.reddit.com) lists each result with the
+// post's own text, author, exact time, score and comment count. Since
+// mid-November 2026 Reddit refuses the .json listing (HTTP 403, T18), and the
+// new search page shows only a short snippet, so this page is read instead:
+// still one page load per search phrase.
+function buildRedditClassicSearchUrl(query, options = {}) {
   const params = new URLSearchParams({
     q: query,
     type: 'link',
     sort: options.sort || 'relevance',
     t: options.time || 'day',
-    limit: String(Math.max(1, Number(options.limit) || 50)),
-    raw_json: '1',
+    limit: String(Math.min(100, Math.max(1, Number(options.limit) || 50))),
   });
-  return `https://www.reddit.com/search.json?${params.toString()}`;
+  const subreddit = String(options.subreddit || '').replace(/^r\//i, '').trim();
+  if (subreddit) params.set('restrict_sr', 'on');
+  return subreddit
+    ? `https://old.reddit.com/r/${encodeURIComponent(subreddit)}/search?${params.toString()}`
+    : `https://old.reddit.com/search?${params.toString()}`;
+}
+// Runs inside the classic search page: one item per post result. The post's
+// text sits in the result's expando (collapsed by CSS, so it is read from the
+// markup, not from what is visible). Link posts have no text of their own.
+function readRedditSearchPage() {
+  const blockText = (md) => {
+    const blocks = [...md.querySelectorAll('p, li, pre, blockquote, h1, h2, h3, h4, h5, h6')]
+      .filter((el) => !el.querySelector('p, li, pre, blockquote'));
+    // A list item's text, or its first paragraph, starts with a bullet.
+    const bullet = (el) => el.tagName === 'LI' || (el.parentElement && el.parentElement.tagName === 'LI' && el.parentElement.firstElementChild === el);
+    const parts = blocks.length ? blocks.map((el) => `${bullet(el) ? '• ' : ''}${el.textContent.trim()}`) : [md.textContent.trim()];
+    return parts.filter(Boolean).join('\n\n');
+  };
+  const num = (el) => { const m = /-?[\d,]+/.exec(el ? el.textContent : ''); return m ? Number(m[0].replace(/,/g, '')) : null; };
+  const results = [...document.querySelectorAll('.search-result')];
+  const items = results.map((r) => {
+    const a = r.querySelector('a.search-title');
+    if (!a) return null;
+    const md = r.querySelector('.search-result-body .md, .search-expando .md');
+    const time = r.querySelector('.search-time time[datetime], time[datetime]');
+    const author = r.querySelector('.search-author .author, a.author');
+    const sub = r.querySelector('a.search-subreddit-link');
+    const body = md ? blockText(md) : '';
+    return {
+      url: a.href, title: a.textContent.trim(), body, fullText: !!body,
+      author: author ? author.textContent.trim() : '',
+      subreddit: sub ? sub.textContent.trim().replace(/^\/?r\//i, '') : '',
+      postedAt: time ? time.getAttribute('datetime') || '' : '',
+      counts: { likes: num(r.querySelector('.search-score')), replies: num(r.querySelector('.search-comments')) },
+    };
+  }).filter((p) => p && p.title && /\/comments\//.test(p.url));
+  return { items, results: results.length, title: document.title, url: location.href };
 }
 
 async function openLinkedInSearch(page, query, options = {}) {
@@ -856,43 +907,17 @@ async function xSearch(query, product, options = {}) {
 async function redditSearch(query, product, options = {}) {
   const ctx = await browser(); const page = await ctx.newPage();
   try {
-    await page.goto(buildRedditSearchUrl(query, options), { waitUntil: 'commit', timeout: 45000 });
-    // Reddit's rendered search page deliberately supplies only a short match
-    // snippet. The corresponding listing response includes `selftext`, the
-    // full submission body, and can be fetched from this already signed-in
-    // browser origin without visiting every post permalink.
+    const classicUrl = buildRedditClassicSearchUrl(query, options);
     try {
-      const listingUrl = buildRedditListingUrl(query, options);
-      const response = await page.evaluate(async (url) => {
-        const result = await fetch(url, { credentials: 'include' });
-        if (!result.ok) throw new Error(`HTTP ${result.status}`);
-        return result.json();
-      }, listingUrl);
-      const children = response && response.data && Array.isArray(response.data.children)
-        ? response.data.children : [];
-      const posts = children.map((child) => {
-        const item = child && child.data || {};
-        const permalink = String(item.permalink || '');
-        const createdUtc = Number(item.created_utc);
-        return {
-          url: permalink ? `https://www.reddit.com${permalink}` : '',
-          title: String(item.title || ''),
-          body: String(item.selftext || ''),
-          author: String(item.author || ''),
-          subreddit: String(item.subreddit || ''),
-          // Reddit's listing API returns this as Unix seconds. Preserve it so
-          // the review queue can show when the source post was published,
-          // rather than only when we happened to discover it.
-          postedAt: Number.isFinite(createdUtc) && createdUtc > 0
-            ? new Date(createdUtc * 1000).toISOString()
-            : '',
-        };
-      }).filter((post) => post.title && post.url);
-      console.log(`[reddit discovery] listing API for "${query}": ${posts.length} posts with full submission bodies`);
-      return filterRedditEligibility(posts, product, query);
+      await page.goto(classicUrl, { waitUntil: 'domcontentloaded', timeout: 45000 });
+      const read = await page.evaluate(readRedditSearchPage);
+      const posts = read.items.slice(0, Math.max(1, Number(options.limit) || 50));
+      console.log(`[reddit discovery] classic search page for "${query}": ${posts.length} posts, ${posts.filter((p) => p.fullText).length} with their own text (${read.results} results; ${read.title})`);
+      if (posts.length || read.results === 0 && /search results/i.test(read.title)) return filterRedditEligibility(posts, product, query);
     } catch (error) {
-      console.warn(`[reddit discovery] listing API unavailable; using result snippets: ${error.message}`);
+      console.warn(`[reddit discovery] classic search page unavailable; using the new page's snippets: ${error.message}`);
     }
+    await page.goto(buildRedditSearchUrl(query, options), { waitUntil: 'commit', timeout: 45000 });
     await page.locator('a[href*="/comments/"]').first().waitFor({ state: 'attached', timeout: 12000 }).catch(() => {});
     const found = new Map();
     const postLimit = Math.max(1, Number(options.limit) || 50);
@@ -910,7 +935,8 @@ async function redditSearch(query, product, options = {}) {
           return {
             url: a.href,
             title: ctx.post.title || '',
-            body: (ctx.search && ctx.search.snippet) || (t.parentElement && t.parentElement.innerText) || '',
+            // Only Reddit's snippet: the card's own text is the subreddit, age and title again.
+            body: (ctx.search && ctx.search.snippet) || '',
             author: (ctx.profile && ctx.profile.name) || '',
             subreddit: (ctx.subreddit && ctx.subreddit.name) || ''
           };
@@ -977,7 +1003,11 @@ async function linkedInSearchOnPage(page, query, product, options = {}) {
         const cardText = await card.innerText();
         const text = cardText.replace(/\s+/g, ' ').trim();
         const profile = linkedInProfile(cardText);
-        const post = { title: text.split('\n')[0] || text, body: cardText.trim(), fingerprint: text.slice(0, 240), query, ...profile };
+        // The footer shows its counts as bare numbers beside icons; their
+        // labels ("13 reactions", "4 comments") say which is which.
+        const countLabels = await card.evaluate(linkedInCountLabels).catch(() => []);
+        const body = [cardText.trim(), ...countLabels].join('\n');
+        const post = { title: text.split('\n')[0] || text, body, fingerprint: text.slice(0, 240), query, ...profile };
         if (!post.title.startsWith('Feed post')) { if (cardId) done.add(cardId); continue; }
         inspected += 1;
         let url = await permalinks.lookup(keys);
@@ -1766,4 +1796,4 @@ async function commentIdentity(platform, page, { url, text, profile, earlier, cr
   }
   return null;
 }
-module.exports = { connect, logout, cleanupPersistentPages, closeCdpPageTargets, connectOverCdp, platformFromUrl, redditSearch, linkedInSearch, linkedInSearchMany, xSearch, collectScrollPasses, runLinkedInQueries, linkedInProfile, linkedInPermalinksFromPayload, openLinkedInSearch, buildLinkedInSearchUrl, buildRedditSearchUrl, buildXSearchUrl, expandXPostText, xDetailPostText, hydrateXPostBodies, collectXNoteTweetTexts, captureXSearchTexts, extractXArticles, xStatusId, linkedInUrl, xPostUrl, redditPostUrl, comment, commentLengthLimit, xReplyEditor, submitXReply, xPostComposerEditor, submitXPost, createdTweetFromPayload, verifyXPublishedPost, deleteXPost, publishXPost, publishRedditPost, deleteRedditPost, publishLinkedInPost, editLinkedInPost, deleteLinkedInPost, strict, trackEligibility, status, connectionStatus, connectionsFromCookies, redditSessionFromHtml, verifiedConnections, verifyConnection, cdpEndpoint };
+module.exports = { linkedInCountLabels, readRedditSearchPage, buildRedditClassicSearchUrl, connect, logout, cleanupPersistentPages, closeCdpPageTargets, connectOverCdp, platformFromUrl, redditSearch, linkedInSearch, linkedInSearchMany, xSearch, collectScrollPasses, runLinkedInQueries, linkedInProfile, linkedInPermalinksFromPayload, openLinkedInSearch, buildLinkedInSearchUrl, buildRedditSearchUrl, buildXSearchUrl, expandXPostText, xDetailPostText, hydrateXPostBodies, collectXNoteTweetTexts, captureXSearchTexts, extractXArticles, xStatusId, linkedInUrl, xPostUrl, redditPostUrl, comment, commentLengthLimit, xReplyEditor, submitXReply, xPostComposerEditor, submitXPost, createdTweetFromPayload, verifyXPublishedPost, deleteXPost, publishXPost, publishRedditPost, deleteRedditPost, publishLinkedInPost, editLinkedInPost, deleteLinkedInPost, strict, trackEligibility, status, connectionStatus, connectionsFromCookies, redditSessionFromHtml, verifiedConnections, verifyConnection, cdpEndpoint };

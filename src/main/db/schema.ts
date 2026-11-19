@@ -430,3 +430,27 @@ CREATE TABLE news_items (
 CREATE UNIQUE INDEX idx_news_story ON news_items (project_id, story_key);
 CREATE INDEX idx_news_project ON news_items (project_id, published_at);
 `
+
+// T02: every found post is scored against the product (AI, in batches), and
+// "Find new posts" can also ask the AI to search the web for posts.
+export const SQL_009_MATCH = `
+ALTER TABLE discovered_posts ADD COLUMN match_score INTEGER;               -- 0..100 (NULL: not scored yet)
+ALTER TABLE discovered_posts ADD COLUMN match_why TEXT NOT NULL DEFAULT '';
+ALTER TABLE discovered_posts ADD COLUMN matched_at INTEGER;
+ALTER TABLE discovered_posts ADD COLUMN source TEXT NOT NULL DEFAULT 'search' CHECK (source IN ('search', 'web'));
+CREATE INDEX idx_posts_match ON discovered_posts (project_id, match_score);
+ALTER TABLE projects ADD COLUMN web_search INTEGER NOT NULL DEFAULT 1;      -- "Find new posts" also searches the web with AI
+`
+
+// T17: "AI match" as a third matching mode. matching_mode's CHECK allows only
+// strict and high_recall (SQLite cannot change it in place), so AI match is a
+// flag; matching_mode keeps high_recall underneath.
+export const SQL_010_AI_MATCH = `
+ALTER TABLE projects ADD COLUMN ai_match INTEGER NOT NULL DEFAULT 0;
+`
+
+// The post's own text from the platform (Reddit by ID), not the search card:
+// later searches do not overwrite it, and it is not scored again.
+export const SQL_011_FULL_TEXT = `
+ALTER TABLE discovered_posts ADD COLUMN full_text INTEGER NOT NULL DEFAULT 0;
+`

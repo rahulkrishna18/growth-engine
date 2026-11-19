@@ -58,3 +58,16 @@ describe('why posts were left out', () => {
     expect(doneB()).toMatchObject({ found: 1, kept: 0 })
   })
 })
+
+describe('AI match (T17)', () => {
+  it('keeps every post whatever words it uses; only leave-out words remove one; box words are still noted', () => {
+    const product = { requiredKeywordGroups: [['NER', 'named entity recognition'], ['on-prem']], excludeKeywords: ['hiring'], matchingMode: 'ai' }
+    expect(strictRelevance('Pulling company names out of contracts, any tool for that?', product)).toEqual({ eligible: true, reason: '', priorityMatches: [] })
+    expect(strictRelevance('NER that runs on-prem?', product)).toMatchObject({ eligible: true, priorityMatches: ['NER', 'on-prem'] })
+    expect(strictRelevance('We are hiring an NER engineer', product)).toMatchObject({ eligible: false, reason: 'Matches excluded keyword "hiring".' })
+    expect(strictRelevance('No boxes needed', { requiredKeywordGroups: [], excludeKeywords: [], matchingMode: 'ai' }).eligible).toBe(true)
+    const done = trackEligibility(product)
+    for (const [url, title] of [['1', 'Tagging people and places in text'], ['2', 'NER on a CPU'], ['3', 'hiring now']]) strict({ url, title, body: '' }, product)
+    expect(leftOut(done())).toEqual({ total: 1, byBox: [], excluded: 1, other: 0 })
+  })
+})

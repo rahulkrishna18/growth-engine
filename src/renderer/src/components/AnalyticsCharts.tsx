@@ -50,16 +50,18 @@ export function TrendLines({ points, series, label }: { points: ({ at: number } 
   const W = 640; const H = 150; const top = 10; const bottom = 20; const left = 30; const right = 8
   if (!points.length || !series.length) return <div className="py-8 text-center text-[12.5px] text-zinc-500">No readings yet.</div>
   const t0 = points[0].at; const t1 = Math.max(points[points.length - 1].at, t0 + 1)
-  const max = Math.max(1, ...points.flatMap((p) => series.map((s) => p[s.key] ?? 0)))
+  const values = points.flatMap((p) => series.map((s) => p[s.key] ?? 0))
+  // Reddit scores can drop below zero, so the scale starts at the lowest reading when it is negative.
+  const max = Math.max(1, ...values); const min = Math.min(0, ...values)
   const x = (t: number): number => (points.length === 1 ? (left + W - right) / 2 : left + (W - left - right) * ((t - t0) / (t1 - t0)))
-  const y = (v: number): number => top + (H - top - bottom) * (1 - v / max)
+  const y = (v: number): number => top + (H - top - bottom) * ((max - v) / (max - min))
   const near = (px: number): number => points.reduce((best, p, i) => (Math.abs(x(p.at) - px) < Math.abs(x(points[best].at) - px) ? i : best), 0)
   return (
     <div className="relative" onMouseLeave={() => setHover(null)}>
       <svg viewBox={`0 0 ${W} ${H}`} className="h-40 w-full" role="img" aria-label={label}
         onMouseMove={(e) => { const r = e.currentTarget.getBoundingClientRect(); setHover(near(((e.clientX - r.left) / r.width) * W)) }}>
         {[0.5, 1].map((f) => <line key={f} x1={left} x2={W - right} y1={y(max * f)} y2={y(max * f)} className="stroke-zinc-200 dark:stroke-zinc-800" strokeDasharray="3 4" />)}
-        {[0, 1].map((f) => <text key={f} x={left - 6} y={y(max * f) + 3} textAnchor="end" className="fill-zinc-400 text-[9px] tabular-nums">{fmt(Math.round(max * f))}</text>)}
+        {[...new Set([min, 0, max])].map((v) => <text key={v} x={left - 6} y={y(v) + 3} textAnchor="end" className="fill-zinc-400 text-[9px] tabular-nums">{fmt(v)}</text>)}
         <line x1={left} x2={W - right} y1={y(0)} y2={y(0)} className="stroke-zinc-300 dark:stroke-zinc-700" />
         {series.map((s) => (
           <polyline key={s.key} fill="none" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" style={{ stroke: s.color }}

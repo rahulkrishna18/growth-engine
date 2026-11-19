@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { ArrowLeft, FileText, FolderKanban, Globe, Inbox as InboxIcon, Paperclip, Pencil, Plus, Sparkles, Trash2, X } from 'lucide-react'
+import { ArrowLeft, FileText, FolderKanban, Globe, Inbox as InboxIcon, Paperclip, Pencil, Plus, Shuffle, Sparkles, Trash2, Undo2, X } from 'lucide-react'
 import { MAX_POSTS_PER_PHRASE, MAX_SEARCH_PHRASES, NEW_PROJECT_FILTERS, PLATFORMS, PLATFORM_LABEL, type PickedDocument, type Platform, type Project, type ProjectInput, type ProjectPlatform, type ProjectSetupProgress, type ProjectSetupResult } from '@shared/types'
 import { searchSetupError } from '@shared/project-rules'
 import { Badge, Button, Card, EmptyState, Field, Input, Notice, PageHeader, PlatformMark, Segmented, Select, Textarea, cx } from '../components/ui'
@@ -57,8 +57,8 @@ export function Projects({ onOpenInbox }: { onOpenInbox(): void }) {
 // A platform is turned on by its first search phrase (see setPhrase).
 const blankPlatform = (platform: Platform): ProjectPlatform => ({ platform, enabled: false, searchQueries: [], requiredKeywordGroups: [], excludeKeywords: [], filters: { ...NEW_PROJECT_FILTERS[platform] } })
 const toInput = (p: Project | null): ProjectInput => p
-  ? { name: p.name, description: p.description, context: p.context, brandRules: p.brandRules, matchingMode: p.matchingMode, requiredKeywordGroups: p.requiredKeywordGroups, excludeKeywords: p.excludeKeywords, autoGenerate: p.autoGenerate, platforms: p.platforms }
-  : { name: '', description: '', context: '', brandRules: '', matchingMode: 'high_recall', requiredKeywordGroups: [], excludeKeywords: [], autoGenerate: false, platforms: { linkedin: blankPlatform('linkedin'), reddit: blankPlatform('reddit'), x: blankPlatform('x') } }
+  ? { name: p.name, description: p.description, context: p.context, brandRules: p.brandRules, matchingMode: p.matchingMode, requiredKeywordGroups: p.requiredKeywordGroups, excludeKeywords: p.excludeKeywords, autoGenerate: p.autoGenerate, webSearch: p.webSearch, platforms: p.platforms }
+  : { name: '', description: '', context: '', brandRules: '', matchingMode: 'ai', requiredKeywordGroups: [], excludeKeywords: [], autoGenerate: false, webSearch: true, platforms: { linkedin: blankPlatform('linkedin'), reddit: blankPlatform('reddit'), x: blankPlatform('x') } }
 // Editing text: groups are lines ("a, b, c" = any of), lists are lines or commas.
 // Keyword groups: one box each, words separated by commas. Two boxes; a
 // project saved earlier with more groups shows them all.
@@ -134,6 +134,27 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
   const countOf = (p: Platform): number => phrases[p].filter((q) => q.trim()).length
   const filled = phrases[tab].filter((q) => q.trim()).length
   const dropped = project ? project.platforms[tab].searchQueries.length - MAX_SEARCH_PHRASES : 0 // saved before the limit
+  // Reshuffle (T19): the AI suggests a fresh set of simple phrases for this
+  // platform from the description and context; the old set can be put back.
+  const [shuffling, setShuffling] = useState(false)
+  const [shuffle, setShuffle] = useState<{ platform: Platform; before: string[]; error?: string } | null>(null)
+  const reshuffle = async () => {
+    const before = phrases[tab]
+    setShuffling(true)
+    const r = await window.jsd.ai.suggestPhrases({ platform: tab, name: form.name, description: form.description, context: form.context, current: before.map((q) => q.trim()).filter(Boolean), projectId: project?.id })
+    setShuffling(false)
+    if (!r.ok) { setShuffle({ platform: tab, before, error: r.error }); return }
+    setPhrases((q) => ({ ...q, [tab]: toPhrases(r.value) }))
+    setPlatform(tab, { enabled: true })
+    setShuffle({ platform: tab, before })
+  }
+  const undoShuffle = () => {
+    if (!shuffle) return
+    setPhrases((q) => ({ ...q, [shuffle.platform]: shuffle.before }))
+    setPlatform(shuffle.platform, { enabled: shuffle.before.some((q) => q.trim()) })
+    setShuffle(null)
+  }
+  const shuffled = shuffle?.platform === tab ? shuffle : null
 
   return (
     <div data-project-editor>
@@ -191,12 +212,18 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
               <input type="checkbox" className="mt-0.5" checked={form.autoGenerate} onChange={(e) => set('autoGenerate', e.target.checked)} data-field="autoGenerate" />
               <span>Suggest replies automatically for new posts after “Find new posts”<span className="block text-[12px] text-zinc-500">Off: suggestions only when you ask. On: up to 20 new posts per run, in the background; uses AI credit.</span></span>
             </label>
+            <label className="flex items-start gap-2 text-[13px]">
+              <input type="checkbox" className="mt-0.5" checked={form.webSearch} onChange={(e) => set('webSearch', e.target.checked)} data-field="webSearch" />
+              <span>Also search the web with AI on “Find new posts”<span className="block text-[12px] text-zinc-500">The AI plans its own searches from the product and finds up to 15 more posts from the last 30 days on LinkedIn and X (Reddit blocks Anthropic's web search; its own search still runs). At most 5 web searches per run, about 1 US cent each, plus AI credit. Every found post gets a match score either way.</span></span>
+            </label>
           </div>
         </Card>
 
         <Card>
           <h2 className="mb-1 text-[14px] font-semibold">Keywords</h2>
-          <p className="mb-3 text-[12.5px] text-zinc-500">Which found posts are kept. Write words and short phrases separated by commas; a post matches a box when it contains any one of them. With both boxes empty, a post needs a word from the search phrases.</p>
+          <p className="mb-3 text-[12.5px] text-zinc-500" data-keywords-help>{form.matchingMode === 'ai'
+            ? 'Optional with AI match: these words only highlight and rank posts; every post the search finds is kept and the AI decides how well it matches the product. Leave-out words still remove posts.'
+            : 'Which found posts are kept. Write words and short phrases separated by commas; a post matches a box when it contains any one of them. With both boxes empty, a post needs a word from the search phrases.'}</p>
           {note(setup?.notes.keywords)}
           <div className="grid gap-4 md:grid-cols-2">
             {groupTexts.map((text, i) => (
@@ -209,10 +236,12 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
           </div>
           <div className="mt-4 flex flex-wrap items-center gap-3">
             <span className="text-[12px] font-medium text-zinc-600 dark:text-zinc-400">Matching</span>
-            <Segmented value={form.matchingMode} onChange={(v) => set('matchingMode', v)} options={[{ value: 'strict', label: 'Strict' }, { value: 'high_recall', label: 'Broad' }]} />
-            <span className="text-[12px] text-zinc-500" data-matching-help>{form.matchingMode === 'strict'
-              ? `A post needs a word from ${groupTexts.length > 2 ? 'every box' : 'both boxes'}.`
-              : 'A word from box 1 is enough; posts that also match the other box rank higher.'}</span>
+            <Segmented value={form.matchingMode} onChange={(v) => set('matchingMode', v)} options={[{ value: 'ai', label: 'AI match' }, { value: 'high_recall', label: 'Broad' }, { value: 'strict', label: 'Strict' }]} />
+            <span className="text-[12px] text-zinc-500" data-matching-help>{form.matchingMode === 'ai'
+              ? `Every post is kept and scored by AI against the product, whatever words it uses (more posts to score: one AI request per 25).${ai?.configured ? '' : ' AI is not set up yet, so posts stay unscored until it is.'}`
+              : form.matchingMode === 'strict'
+                ? `A post needs a word from ${groupTexts.length > 2 ? 'every box' : 'both boxes'}.`
+                : 'A word from box 1 is enough; posts that also match the other box rank higher.'}</span>
           </div>
           <Field label="Leave out posts with" hint="commas or lines" className="mt-4"><Textarea rows={2} value={excludeText} onChange={(e) => setExcludeText(e.target.value)} placeholder="hiring, internship" data-field="exclude" /></Field>
         </Card>
@@ -233,7 +262,12 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
           <div className={cx('grid gap-4 md:grid-cols-[2fr_1fr]', !pf.enabled && 'pointer-events-none opacity-50')}>
             <div>
               <div className="mb-1.5 flex items-baseline justify-between text-[12px] font-medium text-zinc-600 dark:text-zinc-400">
-                <span>Search phrases</span><span className="font-normal text-zinc-400" data-phrase-count>{filled} of {MAX_SEARCH_PHRASES}</span>
+                <span>Search phrases</span>
+                <span className="flex items-center gap-2">
+                  <span className="font-normal text-zinc-400" data-phrase-count>{filled} of {MAX_SEARCH_PHRASES}</span>
+                  {ai?.configured && <Button variant="ghost" className="h-7 px-2 text-[12px]" icon={<Shuffle className="size-3.5" />} busy={shuffling} onClick={reshuffle}
+                    disabled={!form.description.trim() && !form.context.trim()} title="New search phrases from the description and context, in simple words. Uses AI credit for one request." data-reshuffle>Reshuffle</Button>}
+                </span>
               </div>
               <div className="grid gap-2">
                 {phrases[tab].map((q, i) => (
@@ -241,6 +275,10 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
                     placeholder={i === 0 ? 'helpdesk software recommendation' : `Phrase ${i + 1}`} aria-label={`Search phrase ${i + 1}`} data-field={`queries-${tab}-${i + 1}`} />
                 ))}
               </div>
+              {shuffled && (shuffled.error
+                ? <p className="mt-2 text-[12px] text-red-600" data-reshuffle-error>{shuffled.error}</p>
+                : <p className="mt-2 flex items-center gap-2 text-[12px] text-zinc-500" data-reshuffled>New phrases from AI. Edit them, or
+                    <button type="button" className="inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400" onClick={undoShuffle} data-reshuffle-undo><Undo2 className="size-3" />put the old ones back</button></p>)}
               {dropped > 0 && <p className="mt-2 text-[12px] text-amber-600" data-phrases-dropped>This project had {dropped + MAX_SEARCH_PHRASES} phrases here. Only these {MAX_SEARCH_PHRASES} are searched and kept when you save.</p>}
             </div>
             <div className="grid content-start gap-3">

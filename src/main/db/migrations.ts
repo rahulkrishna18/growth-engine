@@ -4,7 +4,8 @@
 // Never edit a released migration; add a new one.
 import type { DB } from './database'
 import { importLegacyJson, type LegacyImportResult } from './legacy-import'
-import { SQL_001_CORE, SQL_003_USERS, SQL_004_PROJECTS, SQL_005_AI, SQL_006_ANALYTICS, SQL_007_STYLE, SQL_008_NEWS } from './schema'
+import { cleanLinkedIn } from '@shared/normalize'
+import { SQL_001_CORE, SQL_003_USERS, SQL_004_PROJECTS, SQL_005_AI, SQL_006_ANALYTICS, SQL_007_STYLE, SQL_008_NEWS, SQL_009_MATCH, SQL_010_AI_MATCH, SQL_011_FULL_TEXT } from './schema'
 
 export interface MigrationContext {
   dataDir: string                      // <userData>/data (legacy JSON files live here)
@@ -21,7 +22,24 @@ export const MIGRATIONS: Migration[] = [
   { version: 6, name: 'analytics: comment IDs, engagement targets and snapshots', up: (db) => db.exec(SQL_006_ANALYTICS) },
   { version: 7, name: 'writing style: profiles and samples', up: (db) => db.exec(SQL_007_STYLE) },
   { version: 8, name: 'news: topics per project and stories', up: (db) => db.exec(SQL_008_NEWS) },
+  { version: 9, name: 'match score of found posts, web search', up: (db) => db.exec(SQL_009_MATCH) },
+  { version: 10, name: 'AI match as a matching mode', up: (db) => db.exec(SQL_010_AI_MATCH) },
+  { version: 11, name: 'Reddit post text instead of the search card', up: (db) => db.exec(SQL_011_FULL_TEXT) },
+  { version: 12, name: 'LinkedIn counts shown as bare numbers: out of the post text, into the counts', up: recleanLinkedIn },
 ]
+
+// LinkedIn's footer counts without words ("13", "4", "1") were kept as the
+// end of the post text. Clean each saved post again from its raw card text;
+// counts already known stay.
+function recleanLinkedIn(db: DB): void {
+  const rows = db.prepare("SELECT id, body, raw_body FROM discovered_posts WHERE platform = 'linkedin' AND raw_body <> ''").all() as { id: string; body: string; raw_body: string }[]
+  const update = db.prepare(`UPDATE discovered_posts SET body = ?, like_count = COALESCE(like_count, ?), comment_count = COALESCE(comment_count, ?),
+    share_count = COALESCE(share_count, ?) WHERE id = ?`)
+  for (const r of rows) {
+    const c = cleanLinkedIn(r.raw_body)
+    if (c.body && c.body !== r.body) update.run(c.body, c.counts.likes, c.counts.comments, c.counts.shares, r.id)
+  }
+}
 export const LATEST_VERSION = MIGRATIONS[MIGRATIONS.length - 1].version
 
 export const schemaVersion = (db: DB): number => db.pragma('user_version', { simple: true }) as number

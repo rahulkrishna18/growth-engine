@@ -52,6 +52,11 @@ function strictRelevance(postText, config) {
   const groups = Array.isArray(config.requiredKeywordGroups)
     ? config.requiredKeywordGroups.filter((group) => Array.isArray(group) && group.length)
     : [];
+  // AI match (T17): only leave-out words remove a post; the AI scores the rest
+  // against the product, so words the keyword boxes miss are not a reason to drop it.
+  if (config.matchingMode === 'ai') {
+    return { eligible: true, reason: '', priorityMatches: groups.flat().filter((keyword) => containsKeyword(post, keyword)) };
+  }
   if (!groups.length) {
     return { eligible: false, reason: 'No required keyword groups are configured.' };
   }

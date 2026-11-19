@@ -155,6 +155,17 @@ try {
   const rTiles = await win.locator('[data-analytics-tiles] [data-tile-value]').allTextContents()
   record('N7', 'Platform filter on the day: only Reddit, totals follow (no reposts or views: N/A)', !!onlyReddit && rTiles.join('|') === '1|7|2|N/A|N/A', rTiles)
 
+  // Last 7 days (Rahul 18 Nov): today and yesterday together; no date picker; Check stays per day.
+  await win.click('[data-analytics-platform="reddit"]')
+  await win.click('[data-option="week"]')
+  const weekTiles = await until(async () => { const t = await win.locator('[data-analytics-tiles] [data-tile-value]').allTextContents(); return t[0] === '3' ? t : null }, 5000)
+  const weekNote = await win.locator('[data-analytics-week-note]').count()
+  const picker = await win.locator('[data-analytics-day]').count()
+  const weekSub = await win.locator('[data-analytics-tiles]').textContent()
+  record('N9', 'Last 7 days: everything published in the last 7 days (today + yesterday here), never compared with "the day before"; no date picker, Check per day only',
+    (weekTiles || []).join('|') === '3|64|12|5|4,104' && weekNote === 1 && picker === 0 && !/the day before/.test(weekSub), { weekTiles, weekNote, picker, weekSub })
+  await win.click('[data-option="day"]')
+
   // Settings has no Analytics section; the Analytics screen in the sidebar is unchanged.
   await win.click('[data-nav="settings"]')
   await win.waitForSelector('[data-ai-settings]', { timeout: 5000 })

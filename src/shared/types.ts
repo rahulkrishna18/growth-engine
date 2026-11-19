@@ -138,7 +138,8 @@ export interface ActivityEntry {
 }
 
 // ---- projects ----
-export type MatchingMode = 'strict' | 'high_recall'
+// ai (T17): keyword boxes only highlight; every post (but leave-out words) goes to the AI match score.
+export type MatchingMode = 'strict' | 'high_recall' | 'ai'
 export const MAX_SEARCH_PHRASES = 5        // per platform, in a project
 export const MAX_POSTS_PER_PHRASE = 20     // posts read per search phrase (Reddit, X, Quick search)
 // time: Reddit's search period; X: day / week / month / all (a since: date). datePosted: LinkedIn's.
@@ -163,6 +164,7 @@ export interface ProjectInput {
   requiredKeywordGroups: string[][]
   excludeKeywords: string[]
   autoGenerate: boolean
+  webSearch: boolean                  // "Find new posts" also asks the AI to search the web (T02)
   platforms: Record<Platform, ProjectPlatform>
 }
 export interface Project extends ProjectInput {
@@ -196,13 +198,27 @@ export interface DiscoveredPost {
   discoveryQuery: string
   keywordMatches: string[][]          // matched keywords, per keyword group
   status: PostStatus
+  source: PostSource
+  match?: PostMatch                   // the AI's match with the product; absent: not scored yet
   // undoable: marked posted by hand and not found on the platform yet ("Not posted after all").
   myComments: { id: string; text: string; status: 'posted' | 'failed'; at: number; edited?: boolean; undoable: boolean }[]
   ai?: ReplySuggestion                // the latest AI suggestion, if any
 }
+// search: the platform's own search; web: the AI's web search (T02).
+export type PostSource = 'search' | 'web'
+// How well a post matches the product, 0 to 100, scored for every found post (T02).
+export interface PostMatch { score: number; why: string; at: number }
+// Strong (70+) is shown in Discovery by default; Moderate (40–69) and Weak (below 40) one click away.
+export const STRONG_MATCH = 70
+export const MODERATE_MATCH = 40
+export type MatchLevel = 'strong' | 'moderate' | 'weak'
+export const matchLevel = (score: number): MatchLevel => (score >= STRONG_MATCH ? 'strong' : score >= MODERATE_MATCH ? 'moderate' : 'weak')
+export const MATCH_LABEL: Record<MatchLevel, string> = { strong: 'Strong match', moderate: 'Moderate match', weak: 'Weak match' }
+// Discovery shows strong matches by default; posts not scored yet have their own filter.
+export type PostMatchFilter = MatchLevel | 'unscored' | 'all'
 export type PostSort = 'fetched' | 'posted' | 'engagement' | 'fit'
-// AI filter of the inbox: has a draft or not, by fit (latest analysis), or drafts that mention the project.
-export type PostAiFilter = 'any' | 'drafted' | 'not_drafted' | 'strong' | 'moderate_up' | 'weak' | 'mentions'
+// AI filter of the inbox: has a draft or not, or drafts that mention the project. (Fit is the match filter, T02.)
+export type PostAiFilter = 'any' | 'drafted' | 'not_drafted' | 'mentions'
 export interface PostQuery {
   projectId: string
   platforms?: Platform[]
@@ -211,6 +227,7 @@ export interface PostQuery {
   to?: number
   search?: string
   ai?: PostAiFilter
+  match?: PostMatchFilter
   sort?: PostSort
   page?: number          // 1-based
   pageSize?: number
@@ -222,9 +239,17 @@ export interface PostPage {
   pageSize: number
   byPlatform: Record<Platform, number>
   byStatus: Record<PostStatus, number>
+  byMatch: Record<MatchLevel, number> & { unscored: number }
+  scoring: boolean       // the AI is scoring this project's posts right now
+  scoringProgress?: { scored: number; total: number }
+  scoringError?: string  // why the last scoring run stopped early
 }
 // Why found posts were left out by the project's keywords.
 export interface LeftOut { total: number; byBox: number[]; excluded: number; other: number }
+// One "Find new posts": each platform's search, then the AI's web search.
+export interface DiscoveryRun { platforms: DiscoveryResult[]; web?: WebFindResult }
+export interface WebFindResult { ok: boolean; found: number; added: number; searches: number; queries?: { query: string; results: number }[]; error?: string; code?: string }
+export interface MatchRun { scored: number; left: number; calls: number }
 export interface DiscoveryResult {
   platform: Platform
   ok: boolean
@@ -287,6 +312,9 @@ export interface AiStatus {
 }
 // AI project setup: a new project's fields filled in from its website, for
 // the person to review and edit before saving (nothing is saved here).
+// Reshuffle search phrases (T19): the project as the editor holds it (it may not be saved yet).
+export interface PhraseRequest { platform: Platform; name: string; description: string; context: string; current: string[]; projectId?: string }
+
 export interface ProjectSetupResult {
   input: ProjectInput
   url: string                                   // where the site was read (after redirects); '' with documents only
@@ -330,8 +358,7 @@ export interface ReportRow {
   // the post replied to (comments)
   replyTo: { title: string; text: string; author: string; community: string; postedAt: number | null; postedAtApprox: boolean; foundAt: number | null } | null
   // AI
-  aiSummary: string
-  whyPost: string
+  match: { score: number; why: string } | null   // the replied post's latest match with the product (T02)
   whyComment: string              // or why the AI wrote a post draft that way
   aiDraft: string                 // the AI text it started from ('' when written by hand)
   promotionType: string           // of the AI draft

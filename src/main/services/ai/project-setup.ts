@@ -3,7 +3,7 @@
 // then one AI call fills in the project's fields.
 // The result goes back to the editor for the person to review and edit;
 // nothing is saved here.
-import { MAX_SEARCH_PHRASES, NEW_PROJECT_FILTERS, PLATFORMS, type MatchingMode, type Platform, type ProjectInput, type ProjectSetupProgress, type ProjectSetupResult, type PublicUser, type Result } from '@shared/types'
+import { MAX_SEARCH_PHRASES, NEW_PROJECT_FILTERS, PLATFORMS, PLATFORM_LABEL, type MatchingMode, type PhraseRequest, type Platform, type ProjectInput, type ProjectSetupProgress, type ProjectSetupResult, type PublicUser, type Result } from '@shared/types'
 import { db } from '../../db'
 import { logActivity } from '../../db/repos/activity'
 import { emptyPlatform } from '../../db/repos/projects'
@@ -12,7 +12,7 @@ import { readPickedDocuments, type DocumentText } from '../documents'
 import { readSite } from '../site-reader'
 import { AiError, runAi } from './client'
 import { aiStatusBase } from './config'
-import { SETUP_SCHEMA, SETUP_SYSTEM, setupPrompt, type SetupSite } from './prompts'
+import { PHRASES_SCHEMA, PHRASES_SYSTEM, SETUP_SCHEMA, SETUP_SYSTEM, phrasesPrompt, setupPrompt, type SetupSite } from './prompts'
 import { tidy } from './text'
 
 interface SetupOut {
@@ -86,8 +86,32 @@ function toInput(d: SetupOut, fallbackName: string): Partial<ProjectInput> {
   })) as ProjectInput['platforms']
   return {
     name: tidy(d.name || '').slice(0, 120) || fallbackName,
-    description: d.description, context: d.context, brandRules: d.brandRules, matchingMode: d.matchingMode,
+    description: d.description, context: d.context, brandRules: d.brandRules, matchingMode: 'ai', // T17: the AI's score decides, not the keyword boxes
     requiredKeywordGroups: (Array.isArray(d.requiredKeywordGroups) ? d.requiredKeywordGroups : []).slice(0, 2), // the editor has two boxes
-    excludeKeywords: d.excludeKeywords, autoGenerate: false, platforms,
+    excludeKeywords: d.excludeKeywords, autoGenerate: false, webSearch: true, platforms,
+  }
+}
+
+// Reshuffle (T19): a fresh set of search phrases for one platform, from the
+// project as the editor holds it. Phrases the team has now, and phrases longer
+// than a short search, are dropped; the editor shows the rest for review.
+const MAX_PHRASE_WORDS = 5
+export async function suggestPhrases(user: PublicUser, req: PhraseRequest): Promise<Result<string[]>> {
+  if (!aiStatusBase().configured) return { ok: false, error: 'AI is not set up yet, so it cannot suggest phrases.', code: 'AI_NOT_CONFIGURED' }
+  if (!PLATFORMS.includes(req.platform)) return { ok: false, error: 'Unknown platform.' }
+  const name = tidy(req.name).slice(0, 120); const description = tidy(req.description); const context = tidy(req.context)
+  if (!description && !context) return { ok: false, error: 'Add a description or context first, so the AI knows what the project is about.' }
+  const current = cleanStrings(req.current, MAX_SEARCH_PHRASES)
+  try {
+    const r = await runAi<{ phrases: unknown }>({ kind: 'search_phrases', user, projectId: req.projectId || null, effort: 'low', system: PHRASES_SYSTEM, prompt: phrasesPrompt({ platform: PLATFORM_LABEL[req.platform], name, description, context, current, count: MAX_SEARCH_PHRASES }), schema: PHRASES_SCHEMA })
+    const had = new Set(current.map((q) => q.toLowerCase()))
+    const phrases = cleanStrings(Array.isArray(r.data.phrases) ? r.data.phrases : [], 20)
+      .map((q) => q.replace(/^["']|["']$/g, '').trim())
+      .filter((q) => q && q.split(/\s+/).length <= MAX_PHRASE_WORDS && !had.has(q.toLowerCase()))
+    const fresh = [...new Map(phrases.map((q) => [q.toLowerCase(), q])).values()].slice(0, MAX_SEARCH_PHRASES)
+    if (!fresh.length) return { ok: false, error: 'The AI did not suggest any new phrases. Try again.' }
+    return { ok: true, value: fresh }
+  } catch (e) {
+    return e instanceof AiError ? { ok: false, error: e.message, code: e.code } : { ok: false, error: String((e as Error)?.message || e) }
   }
 }

@@ -84,6 +84,7 @@ try {
     const j = d.prepare('INSERT INTO jobs (id, kind, platform, label, args, status, created_at, finished_at, error_message, user_id, project_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
     j.run('j2', 'editPost', 'linkedin', 'Edit', JSON.stringify({ url: 'https://www.linkedin.com/feed/update/urn:li:activity:9', newText: 'Edited text' }), 'succeeded', D(0, todayHour), D(0, todayHour), null, ada, PA)
     j.run('j3', 'publish', 'x', 'Publish', JSON.stringify({ text: 'tried' }), 'failed', D(-6, 9), D(-6, 9), 'Rate limited', ada, PA)
+    d.prepare("UPDATE discovered_posts SET match_score = 82, match_why = 'Why1 the backlog post fits' WHERE id = 'post1'").run()
   })
   // Last 7 days, everyone: c1 c2 c3, cp1 cp3 cp4, j2 j3 = 8 actions; comments 2, posts 2.
   // The dashboard shows the sidebar's project. Helpdesk Copilot: c1 c3, cp1, j2 j3 = 5 actions; comments 1, posts 1.
@@ -97,7 +98,7 @@ try {
   await win.locator('[data-recent] [data-action-toggle]').first().click()
   const detail = await win.locator('[data-recent] [data-action-detail]').first().textContent().catch(() => '')
   const ownFilter = await win.locator('[data-dashboard-project]').count()
-  record('R1', "Dashboard is the first screen and follows the sidebar's project (no filter of its own): 7-day counts, recent actions with their details", firstScreen && !!tiles && tiles[1] === '1' && recent === 5 && ownFilter === 0 && /Why1 the backlog post fits/.test(detail) && /Draft1/.test(detail), { tiles, recent, ownFilter })
+  record('R1', "Dashboard is the first screen and follows the sidebar's project (no filter of its own): 7-day counts, recent actions with their details", firstScreen && !!tiles && tiles[1] === '1' && recent === 5 && ownFilter === 0 && /Strong match · 82/.test(detail) && /Why it matches: Why1 the backlog post fits/.test(detail) && !/Why this post/.test(detail) && /Draft1/.test(detail), { tiles, recent, ownFilter })
   const chartBars = await win.locator('[data-day-chart] rect.fill-indigo-500').count()
   const waiting = await win.textContent('[data-waiting]')
   record('R2', 'Dashboard: daily chart and posts waiting in Discovery for the sidebar project only (not Max Project)', chartBars >= 1 && waiting === '2', { chartBars, waiting })

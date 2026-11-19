@@ -42,6 +42,7 @@ const api: JsdApi = {
     unmarkReplied: (commentId) => call(IPC.postsUnmarkReplied, commentId),
     saveFound: (projectId, post) => call(IPC.postsSaveFound, projectId, post),
     discover: (projectId, platforms) => call(IPC.discoveryRun, projectId, platforms),
+    score: (projectId) => call(IPC.postsScore, projectId),
   },
   jobs: {
     writeLimits: () => call(IPC.writeLimits),
@@ -59,6 +60,7 @@ const api: JsdApi = {
     versions: (postId) => call(IPC.aiVersions, postId),
     draftPost: (request) => call(IPC.aiDraftPost, request),
     setupProject: (url, documentIds) => call(IPC.aiSetupProject, url, documentIds),
+    suggestPhrases: (request) => call(IPC.aiSuggestPhrases, request),
     pickDocuments: () => call(IPC.aiPickDocuments),
     cancelSetupProject: () => call(IPC.aiCancelSetupProject),
   },

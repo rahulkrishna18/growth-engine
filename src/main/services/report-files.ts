@@ -2,7 +2,7 @@
 // mark so Excel reads it correctly, cells that a spreadsheet would run as a
 // formula made plain text) and the HTML page that becomes the PDF (every
 // value escaped; no scripts). No Electron here, so it is unit-tested directly.
-import { PLATFORM_LABEL, type Report, type ReportCounts, type ReportFormat, type ReportGroup, type ReportRow } from '@shared/types'
+import { MATCH_LABEL, PLATFORM_LABEL, matchLevel, type Report, type ReportCounts, type ReportFormat, type ReportGroup, type ReportRow } from '@shared/types'
 import { ACTION_LABEL, COUNT_LABEL, PROMOTION_TEXT, STATUS_LABEL, dayKey, problemsText, rangeText, stamp } from '@shared/report-labels'
 
 // ---- CSV ----
@@ -27,8 +27,8 @@ const CSV_COLUMNS: [string, (r: ReportRow) => string][] = [
   ['Replied to: text', (r) => r.replyTo?.text || ''],
   ['Replied to: posted', (r) => (r.replyTo?.postedAt ? `${r.replyTo.postedAtApprox ? 'about ' : ''}${stamp(r.replyTo.postedAt)}` : '')],
   ['Replied to: found', (r) => stamp(r.replyTo?.foundAt)],
-  ['AI summary of the post', (r) => r.aiSummary],
-  ['Why this post?', (r) => r.whyPost],
+  ['Replied to: match score', (r) => (r.match ? `${MATCH_LABEL[matchLevel(r.match.score)]} · ${r.match.score}` : '')],
+  ['Replied to: why it matches', (r) => r.match?.why || ''],
   ['Last checked (Reddit)', (r) => stamp(r.checkedAt)],
   ['Error', (r) => r.error],
 ]
@@ -62,7 +62,7 @@ function entry(r: ReportRow): string {
     `<div class="meta"><span class="st ${r.ok ? 'ok' : 'bad'}">${esc(status)}</span>${r.edited === null ? '' : r.edited ? ' <span class="st">AI draft, edited</span>' : ' <span class="st">AI draft, as written</span>'}${r.promotionType ? ` <span class="st">${esc(PROMOTION_TEXT[r.promotionType] || r.promotionType)}</span>` : ''}</div>`]
   if (r.url) parts.push(`<div class="url">${link(r.url)}</div>`)
   if (r.replyTo) parts.push(`<div class="q"><div class="lbl">Replied to ${esc(r.replyTo.author || 'a post')}${r.replyTo.community ? ` in r/${esc(r.replyTo.community)}` : ''}${r.replyTo.postedAt ? `, posted ${r.replyTo.postedAtApprox ? 'about ' : ''}${esc(stamp(r.replyTo.postedAt))}` : ''}</div>${r.replyTo.title ? `<b>${esc(r.replyTo.title)}</b><br>` : ''}${esc(clip(r.replyTo.text, 600))}</div>`)
-  if (r.aiSummary || r.whyPost) parts.push(`<div class="ai">${r.aiSummary ? `<div><span class="lbl">AI summary</span> ${esc(r.aiSummary)}</div>` : ''}${r.whyPost ? `<div><span class="lbl">Why this post?</span> ${esc(r.whyPost)}</div>` : ''}</div>`)
+  if (r.match) parts.push(`<div class="ai"><span class="lbl">${esc(MATCH_LABEL[matchLevel(r.match.score)])} · ${r.match.score}</span>${r.match.why ? ` Why it matches: ${esc(r.match.why)}` : ''}</div>`)
   if (r.title) parts.push(`<div class="title">${esc(r.title)}${r.community ? ` <span class="lbl">r/${esc(r.community)}</span>` : ''}</div>`)
   if (r.text) parts.push(`<div class="text"><span class="lbl">${r.action === 'comment' ? 'Comment' : r.action === 'post_edited' ? 'New text' : 'Text'}</span>${esc(clip(r.text, 3000))}</div>`)
   if (r.edited && r.aiDraft) parts.push(`<div class="draft"><div class="lbl">The AI draft it started from</div>${esc(clip(r.aiDraft, 1500))}</div>`)

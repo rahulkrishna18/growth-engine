@@ -1,8 +1,8 @@
 // IPC channel names and the API the preload exposes as window.jsd.
 import type {
   WriteLimitsStatus, AnalyticsCheckState, AnalyticsData, AnalyticsDayEstimate, AnalyticsItemDetail, AnalyticsQuery, AnalyticsSettings,
-  AccountState, ActivityEntry, AiStatus, AuthState, DashboardData, FoundPost, Report, ReportFormat, ReportQuery, PostDraft, PostDraftRequest, PromotionRequest, RegenerateOptions, ReplySuggestion, DiscoveredPost, DiscoveryResult, Job, JobOutcome, JobRequest, LogLine, NewUserInput, Platform,
-  NewsDraft, NewsRefreshResult, NewsState, PickedDocument, PostPage, StyleProfileView, PostQuery, PostStatus, Project, ProjectInput, ProjectSetupProgress, ProjectSetupResult, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
+  AccountState, ActivityEntry, AiStatus, AuthState, DashboardData, FoundPost, Report, ReportFormat, ReportQuery, PostDraft, PostDraftRequest, PromotionRequest, RegenerateOptions, ReplySuggestion, DiscoveredPost, DiscoveryRun, Job, MatchRun, JobOutcome, JobRequest, LogLine, NewUserInput, Platform,
+  NewsDraft, NewsRefreshResult, NewsState, PhraseRequest, PickedDocument, PostPage, StyleProfileView, PostQuery, PostStatus, Project, ProjectInput, ProjectSetupProgress, ProjectSetupResult, PublicUser, RedditDraft, RedditPost, Result, Role, SignInEvent, SystemInfo, ThemeSource,
 } from './types'
 
 export const IPC = {
@@ -43,6 +43,7 @@ export const IPC = {
   newsDraft: 'news:draft',
   postsSaveFound: 'posts:saveFound',
   discoveryRun: 'discovery:run',
+  postsScore: 'posts:score',
   aiStatus: 'ai:status',
   aiSave: 'ai:save',
   aiTest: 'ai:test',
@@ -51,6 +52,7 @@ export const IPC = {
   aiVersions: 'ai:versions',
   aiDraftPost: 'ai:draftPost',
   aiSetupProject: 'ai:setupProject',
+  aiSuggestPhrases: 'ai:suggestPhrases',
   aiCancelSetupProject: 'ai:cancelSetupProject',
   aiPickDocuments: 'ai:pickDocuments',
   reportsGet: 'reports:get',
@@ -160,7 +162,10 @@ export interface JsdApi {
     markReplied(id: string, text: string, suggestionId?: string, commentLink?: string, copiedAt?: number): Promise<Result<DiscoveredPost>>
     // "Not posted after all": a reply marked posted by hand, not found on the site yet.
     unmarkReplied(commentId: string): Promise<Result>
-    discover(projectId: string, platforms?: Platform[]): Promise<Result<DiscoveryResult[]>>
+    // The platforms' searches, then (if the project allows it) the AI's web search; new posts are scored in the background.
+    discover(projectId: string, platforms?: Platform[]): Promise<Result<DiscoveryRun>>
+    // Score the project's posts not scored yet against the product (up to 200 per run).
+    score(projectId: string): Promise<Result<MatchRun>>
     // A Quick search result kept in a project's inbox (for AI drafts and a tracked reply).
     saveFound(projectId: string, post: FoundPost): Promise<Result<DiscoveredPost>>
   }
@@ -183,6 +188,8 @@ export interface JsdApi {
     // A new project's fields from its website and/or product documents (IDs from
     // pickDocuments), to review before saving (progress: the projectSetup event).
     setupProject(url: string, documentIds?: string[]): Promise<Result<ProjectSetupResult>>
+    // Reshuffle: new search phrases for one platform, in simple words, to review before saving.
+    suggestPhrases(request: PhraseRequest): Promise<Result<string[]>>
     // Product documents chosen in the file dialog (PDF, DOCX, TXT, MD); [] when cancelled.
     pickDocuments(): Promise<PickedDocument[]>
     cancelSetupProject(): Promise<void>

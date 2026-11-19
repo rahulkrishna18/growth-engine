@@ -14,10 +14,12 @@
 //            post page; LinkedIn shows no views here (impressions exist only
 //            on a separate analytics page for our own posts, which is not
 //            read, to keep it to one page per post).
-//   Reddit   its API: one request for up to 100 posts and comments (score,
-//            comments, upvote ratio), and one per comment for its replies.
-//            Reddit gives a net score (no separate likes) and no views or
-//            shares.
+//   Reddit   our own profile pages (D10, 17 Nov 2026: Reddit answers HTTP 403
+//            to its .json data endpoints): the newest 100 of our comments
+//            and of our posts, one page each, with the score, and for posts
+//            the comment count. The profile shows no reply count for a
+//            comment (N/A). Reddit gives a net score (no separate likes) and
+//            no views or shares.
 //
 // Our comments are found among our own account's comments on the post: by
 // exact text first, then (the text may have been edited on the site) the only
@@ -326,6 +328,52 @@ function redditItemMetrics(data) {
   };
 }
 
+// Our own profile page (comments or submitted posts), read in the page: the
+// classic layout (old.reddit.com) first, the new one as a fallback. Runs in
+// the browser, so it must not use anything from this file.
+function readRedditProfilePage() {
+  const num = (v) => { const n = Number(String(v == null ? '' : v).replace(/[^0-9-]/g, '')); return String(v == null ? '' : v).trim() !== '' && Number.isFinite(n) ? n : null; };
+  const text = (el) => (el ? el.innerText || el.textContent || '' : '').replace(/\u00a0/g, ' ').trim();
+  const items = [];
+  for (const t of document.querySelectorAll('.thing[data-fullname]')) {
+    const id = t.getAttribute('data-fullname') || '';
+    if (!/^t[13]_/.test(id)) continue;
+    // The page holds three copies of the score (as if we downvoted, did not vote, upvoted) and shows the one
+    // matching our vote; our own comments and posts are upvoted by Reddit unless we took it back.
+    const vote = t.querySelector('.midcol.likes, .entry.likes') ? 'likes' : t.querySelector('.midcol.dislikes, .entry.dislikes') ? 'dislikes' : 'unvoted';
+    const scoreEl = t.querySelector(`.score.${vote}`) || t.querySelector('.score.unvoted');
+    const time = t.querySelector('time[datetime]');
+    items.push({
+      id, score: num(t.getAttribute('data-score')) ?? num(scoreEl && (scoreEl.getAttribute('title') || scoreEl.textContent)),
+      comments: id.startsWith('t3_') ? num(t.getAttribute('data-comments-count')) ?? num(text(t.querySelector('a.comments'))) : null,
+      text: id.startsWith('t1_') ? text(t.querySelector('.usertext-body .md')) : text(t.querySelector('a.title')),
+      permalink: t.getAttribute('data-permalink') || '', at: time ? Date.parse(time.getAttribute('datetime')) || null : null,
+    });
+  }
+  if (!items.length) {
+    for (const p of document.querySelectorAll('shreddit-post[id^="t3_"]')) {
+      items.push({ id: p.id, score: num(p.getAttribute('score')), comments: num(p.getAttribute('comment-count')), text: p.getAttribute('post-title') || '',
+        permalink: p.getAttribute('permalink') || '', at: Date.parse(p.getAttribute('created-timestamp') || '') || null });
+    }
+    for (const c of document.querySelectorAll('[thingid^="t1_"]')) {
+      const link = c.querySelector('a[href*="/comments/"]');
+      items.push({ id: c.getAttribute('thingid'), score: num(c.getAttribute('score')), comments: null, text: text(c.querySelector('[id$="-comment-rtjson-content"], .md, p')),
+        permalink: c.getAttribute('permalink') || (link ? link.getAttribute('href') : '') || '', at: Date.parse(c.getAttribute('created') || '') || null });
+    }
+  }
+  const user = text(document.querySelector('#header .user a, span.user a')) || '';
+  return { items, user, url: location.href, title: document.title, things: document.querySelectorAll('.thing').length };
+}
+// One of our profile listings ('comments' or 'submitted'), newest first.
+async function redditProfile(page, listing) {
+  await page.goto(`https://old.reddit.com/user/me/${listing}/?sort=new&limit=100`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+  await page.waitForTimeout(1500);
+  const read = await page.evaluate(readRedditProfilePage);
+  if (!read.items.length) console.log(`[reddit profile] ${listing}: nothing read (url ${read.url}, title "${read.title}", ${read.things} things)`);
+  return read;
+}
+const removedText = (t) => t === '[removed]' || t === '[deleted]';
+
 // ---- collectors (one platform per worker) ----
 // items: [{ key, kind: 'post'|'comment', externalId, pageUrl }]
 // limit: page loads (LinkedIn, X) or API requests (Reddit) this job may use.
@@ -380,33 +428,33 @@ async function collectLinkedIn(page, items, limit) {
   return { results, used };
 }
 
+// Reddit: our profile pages, one for comments and one for posts (only the
+// kinds asked for). An item older than the newest 100 is "missing".
 async function collectReddit(page, items, limit) {
   const results = [];
-  let used = 1;
-  await page.goto('https://www.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
-  const byId = new Map(items.map((i) => [i.externalId, i]));
-  const info = new Map();
-  const ids = [...byId.keys()];
-  for (let i = 0; i < ids.length && used < limit; i += 100) {
+  let used = 0;
+  const found = new Map();
+  for (const [kind, listing] of [['comment', 'comments'], ['post', 'submitted']]) {
+    const wanted = items.filter((i) => i.kind === kind);
+    if (!wanted.length) continue;
+    if (used >= limit) { wanted.forEach((i) => results.push({ key: i.key, error: 'page limit reached' })); continue; }
     used += 1;
-    const r = await redditGet(page, `/api/info.json?raw_json=1&id=${ids.slice(i, i + 100).join(',')}`);
-    if (!r.body) { ids.slice(i, i + 100).forEach((id) => results.push({ key: byId.get(id).key, error: `Reddit answered HTTP ${r.status}` })); continue; }
-    for (const child of (r.body.data && r.body.data.children) || []) info.set(child.data.name, child.data);
+    try {
+      const read = await redditProfile(page, listing);
+      if (!read.items.length && !read.things) { wanted.forEach((i) => results.push({ key: i.key, error: /login/i.test(read.url) ? 'not signed in to Reddit' : 'could not read your Reddit profile page' })); continue; }
+      for (const it of read.items) found.set(it.id, it);
+    } catch (e) { wanted.forEach((i) => results.push({ key: i.key, error: String(e.message || e).split('\n')[0] })); }
   }
-  for (const [id, item] of byId) {
+  for (const item of items) {
     if (results.some((r) => r.key === item.key)) continue;
-    const data = info.get(id);
-    if (!data) { results.push({ key: item.key, missing: 'Reddit did not return it' }); continue; }
-    const { gone, metrics } = redditItemMetrics(data);
-    if (gone) { results.push({ key: item.key, gone: true, missing: gone }); continue; }
-    if (item.kind === 'comment') {
-      if (used >= limit) { results.push({ key: item.key, error: 'request limit reached' }); continue; }
-      used += 1;
-      const post = String(data.link_id || '').replace(/^t3_/, '');
-      const thread = await redditGet(page, `/comments/${post}/_/${id.replace(/^t1_/, '')}.json?raw_json=1&depth=2&limit=100`);
-      metrics.replies = thread.body ? redditReplyCount(thread.body) : null;
-    }
-    results.push({ key: item.key, metrics, source: 'api', ...(item.kind === 'comment' && data.body ? { text: norm(data.body) } : {}) });
+    const it = found.get(item.externalId);
+    if (!it) { results.push({ key: item.key, missing: `not among your newest 100 ${item.kind === 'post' ? 'posts' : 'comments'} on your Reddit profile` }); continue; }
+    if (removedText(it.text)) { results.push({ key: item.key, gone: true, missing: 'removed or deleted' }); continue; }
+    results.push({
+      key: item.key, source: 'profile_page',
+      metrics: { likes: it.score, replies: item.kind === 'post' ? it.comments : null, shares: null, views: null, extra: {} },
+      ...(item.kind === 'comment' && it.text ? { text: norm(it.text) } : {}),
+    });
   }
   return { results, used };
 }
@@ -439,13 +487,15 @@ async function findComment(platform, page, { postUrl, text, after, before, exclu
     if (!r.match && /not found/.test(r.reason) && postUrn && linkedInHidesComments(data, postUrn)) r.reason = 'LinkedIn hides this comment on the post';
     return answer(r, 2, (m) => ({ id: m.id, url: linkedInCommentUrl(m.id) }));
   }
-  await page.goto('https://www.reddit.com/', { waitUntil: 'domcontentloaded', timeout: 45000 });
-  const user = await redditUser(page);
+  // Reddit: our comments on this post, from our profile's comments page (D10).
   const post = (/\/comments\/([a-z0-9]+)/i.exec(postUrl) || [])[1];
-  if (!user || !post) return { found: 0, reason: !user ? 'not signed in to Reddit' : 'not a Reddit post link', used: 2 };
-  const tree = await redditGet(page, `/comments/${post}.json?raw_json=1&limit=500&sort=new`);
-  const r = pickOurComment(ourRedditComments(tree.body, { user }), { text, after, before, exclude });
-  return answer(r, 3, (m) => ({ id: m.id, url: m.url, text: m.text }));
+  if (!post) return { found: 0, reason: 'not a Reddit post link', used: 0 };
+  const read = await redditProfile(page, 'comments');
+  if (!read.items.length && !read.things) return { found: 0, reason: /login/i.test(read.url) ? 'not signed in to Reddit' : 'could not read your Reddit profile page', used: 1 };
+  const ours = read.items.filter((c) => c.id.startsWith('t1_') && new RegExp(`/comments/${post}(/|$)`, 'i').test(c.permalink) && !removedText(c.text))
+    .map((c) => ({ id: c.id, url: c.permalink.startsWith('http') ? c.permalink : `https://www.reddit.com${c.permalink}`, text: norm(c.text), at: c.at }));
+  const r = pickOurComment(ours, { text, after, before, exclude });
+  return answer(r, 1, (m) => ({ id: m.id, url: m.url, text: m.text }));
 }
 
 // ---- our own history, for the writing style (T07) ----
@@ -681,5 +731,5 @@ module.exports = {
   captureResponses, closeness, pickOurComment, xVisibleText, xTweetsFromPayload, xMetrics, ourXReplies, findXReply, xHandle, xPageTweets,
   linkedInPostMetrics, linkedInCommentMetrics, linkedInHidesComments, linkedInProfileId, findLinkedInComments, ourLinkedInComments, linkedInCommentUrl, isLinkedInPageData,
   redditGet, redditUser, ourRedditComments, findRedditComments, redditReplyCount, redditItemMetrics,
-  collectX, collectLinkedIn, collectReddit, findComment, norm,
+  collectX, collectLinkedIn, collectReddit, findComment, norm, readRedditProfilePage,
 };

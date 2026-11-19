@@ -35,6 +35,7 @@ module.exports = function commandsFor({ platform, electron }) {
       postedAt: post.postedAt || '', relativeTime: platform === 'linkedin' ? linkedInRelativeTime(post.body) : '',
       query: post.query || '',
       counts: post.counts || null, // X: from the post's buttons (extractXArticles)
+      fullText: !!post.fullText,   // Reddit: the post's own text from the classic search page
     };
   }
 
@@ -88,7 +89,7 @@ module.exports = function commandsFor({ platform, electron }) {
         ...base,
         requiredKeywordGroups: groups.length ? groups : base.requiredKeywordGroups,
         excludeKeywords: Array.isArray(keywords.excludeKeywords) ? keywords.excludeKeywords : [],
-        matchingMode: keywords.matchingMode === 'high_recall' ? 'high_recall' : 'strict',
+        matchingMode: ['high_recall', 'ai'].includes(keywords.matchingMode) ? keywords.matchingMode : 'strict',
       } : base;
       const started = Date.now();
       const eligibility = social.trackEligibility(product);
@@ -190,7 +191,8 @@ module.exports = function commandsFor({ platform, electron }) {
           const body = await res.json();
           for (const child of (body && body.data && body.data.children) || []) {
             const d = child.data || {};
-            out[d.name] = { score: d.score, comments: d.num_comments, createdUtc: d.created_utc, removedBy: d.removed_by_category || '' };
+            // text and author: Reddit's search page shows only a card (subreddit, age, title), so discovery takes the post itself from here.
+            out[d.name] = { score: d.score, comments: d.num_comments, createdUtc: d.created_utc, removedBy: d.removed_by_category || '', text: typeof d.selftext === 'string' ? d.selftext : '', author: d.author || '' };
           }
         }
         return { out, failures };

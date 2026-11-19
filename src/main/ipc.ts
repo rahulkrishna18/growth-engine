@@ -24,6 +24,7 @@ import { getTheme, setTheme } from './services/appearance'
 import { AuthError, authState, changeOwnPassword, currentUser, onAuthChange, requireAdmin, requireUser, setupAdmin, signIn, signOut, signUp } from './services/auth'
 import { locateChrome } from './services/chrome'
 import { discoverProject, postEvents, saveFoundPost } from './services/discovery'
+import { scoringState, scoreProject } from './services/match'
 import { jobQueue } from './services/job-queue'
 import { onLog, recentLogs } from './services/logger'
 import { createProject, currentProjectId, deleteProject, listProjects, projectEvents, projectFor, setCurrentProject, updateProject } from './services/projects'
@@ -40,8 +41,8 @@ import { saveReport } from './services/report-export'
 import { aiStatusBase, saveApiKey, saveModel } from './services/ai/config'
 import { testAi } from './services/ai/client'
 import { draftPost, regenerateReply, replyVersions, suggestReply } from './services/ai/drafter'
-import { cancelSetup, setupFromWebsite } from './services/ai/project-setup'
-import { AI_MODELS, type AiStatus, type PostDraftRequest, type PromotionRequest, type RegenerateOptions } from '@shared/types'
+import { cancelSetup, setupFromWebsite, suggestPhrases } from './services/ai/project-setup'
+import { AI_MODELS, type AiStatus, type PhraseRequest, type PostDraftRequest, type PromotionRequest, type RegenerateOptions } from '@shared/types'
 
 // A PDF lists at most this many actions (the CSV lists all).
 const PDF_ACTIONS = 1000
@@ -126,7 +127,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   // ---- the inbox ----
   handle(IPC.postsQuery, (u, q: PostQuery) => {
     if (!q || !projectFor(u, String(q.projectId))) return { ok: false, error: 'That project does not exist or is not yours.' }
-    return { ok: true, value: queryPosts(db(), { ...q, platforms: (q.platforms || []).filter(isPlatform) }) }
+    const s = scoringState(String(q.projectId))
+    return { ok: true, value: { ...queryPosts(db(), { ...q, platforms: (q.platforms || []).filter(isPlatform) }), scoring: !!s.progress, ...(s.progress ? { scoringProgress: { ...s.progress } } : {}), ...(s.error ? { scoringError: s.error } : {}) } }
   })
   handle(IPC.postsSetStatus, (u, id: string, status: PostStatus) => {
     const row = getPostRow(db(), String(id))
@@ -188,6 +190,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   })
   handle(IPC.postsSaveFound, (u, projectId: string, post: FoundPost) => saveFoundPost(u, String(projectId), (post || {}) as never))
   handle(IPC.discoveryRun, (u, projectId: string, platforms?: Platform[]) => discoverProject(u, String(projectId), Array.isArray(platforms) ? platforms.filter(isPlatform) : undefined))
+  handle(IPC.postsScore, (u, projectId: string) => scoreProject(u, String(projectId)))
 
   // ---- AI (drafts only: nothing is published without the person) ----
   const DAY = 24 * 60 * 60 * 1000
@@ -211,6 +214,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle(IPC.aiVersions, (u, postId: string) => replyVersions(u, String(postId)))
   handle(IPC.aiDraftPost, (u, request: PostDraftRequest) => draftPost(u, request || ({} as PostDraftRequest)))
   handle(IPC.aiSetupProject, (u, url: string, documentIds?: string[]) => setupFromWebsite(u, String(url ?? ''), (p) => send('projectSetup', p), Array.isArray(documentIds) ? documentIds.map(String) : []))
+  handle(IPC.aiSuggestPhrases, (u, request: PhraseRequest) => suggestPhrases(u, request || ({} as PhraseRequest)))
   handle(IPC.aiPickDocuments, (u) => pickDocuments(u.id, getWindow()))
   handle(IPC.aiCancelSetupProject, (u) => cancelSetup(u))
 

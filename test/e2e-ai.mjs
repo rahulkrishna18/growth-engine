@@ -78,12 +78,13 @@ try {
   await until(async () => /of 2/.test(await win.textContent('[data-page-info]')), 10000)
   const card = win.locator('[data-inbox-list] > *', { has: win.locator(`[data-post="${postIds[0]}"]`) })
 
-  // ---- Why this post? → a suggestion, with the explanation open ----
-  await card.locator('[data-ai-why]').click()
-  const whyPost = await card.locator('[data-panel="why-post"]').textContent({ timeout: 10000 }).catch(() => '')
+  // ---- Suggest a reply: a draft in the editor; no "Why this post?" (the match line above the post says why) ----
+  await card.locator('[data-ai-suggest]').click()
+  await card.locator('[data-version]').waitFor({ timeout: 10000 })
   const first = await card.locator('[data-reply]').inputValue()
   const badges = await card.locator('[data-reply-panel]').textContent()
-  record('A2', '"Why this post?": the explanation opens, the drafted reply is in the editor', /inconsistent answers/.test(whyPost) && /Test reply/.test(first) && /Strong fit · 88/.test(badges) && /version 1 of 1/.test(badges) && /No mention/.test(badges), { whyPost: whyPost.slice(0, 80), first: first.slice(0, 40) })
+  const whyPostGone = (await card.locator('[data-toggle="why-post"], [data-ai-why]').count()) === 0
+  record('A2', 'Suggest a reply: the drafted reply is in the editor; no "Why this post?" or fit badge', /Test reply/.test(first) && /version 1 of 1/.test(badges) && /No mention/.test(badges) && !/fit ·/.test(badges) && whyPostGone, { first: first.slice(0, 40), whyPostGone })
 
   await card.locator('[data-toggle="why-comment"]').click()
   const whyComment = await card.locator('[data-panel="why-comment"]').textContent().catch(() => '')
@@ -297,16 +298,19 @@ try {
   // Not posted after all (Inbox): the reply is taken back, the post is new again, the same text can be copied again.
   await card3.locator('[data-copy-open]').click()
   await card3.locator('[data-mark-replied]').click()
-  await win.locator('[data-inbox-not-posted]').waitFor({ timeout: 10000 })          // the post left New; the Inbox offers the undo
+  await until(async () => withDb((d) => d.prepare('SELECT COUNT(*) AS n FROM comments WHERE post_id = ?').get(styled).n) === 1, 5000)
+  const noNotice = (await win.locator('[data-inbox-replied]').count()) === 0      // no "Marked as replied" notice (Rahul 18 Nov)
   const handRow = withDb((d) => d.prepare('SELECT created_at, posted_at, job_id FROM comments WHERE post_id = ?').get(styled))
-  await win.click('[data-inbox-not-posted]')
+  await win.click('[data-option="commented"]')                                     // the undo sits on the replied post
+  await card3.locator('[data-not-posted-after-all]').click()
   const undone = await until(async () => withDb((d) => d.prepare('SELECT COUNT(*) AS n FROM comments WHERE post_id = ?').get(styled).n) === 0, 5000)
   const status3 = withDb((d) => d.prepare('SELECT status FROM discovered_posts WHERE id = ?').get(styled).status)
+  await win.click('[data-option="new"]')
   await card3.locator('[data-copy-open]').waitFor({ timeout: 10000 })                // back in New
   await card3.locator('[data-copy-open]').click()
   const copiedAgain = await card3.locator('[data-copied]').waitFor({ timeout: 5000 }).then(() => true).catch(() => false)
-  record('A18', 'Inbox: "Not posted after all" takes the reply back (post new again) and the same text can be copied again; the copy time was recorded',
-    !!handRow && handRow.created_at <= handRow.posted_at && handRow.job_id === null && !!undone && status3 === 'new' && copiedAgain, { handRow, status3, copiedAgain })
+  record('A18', 'Inbox: no notice after Mark as replied; "Not posted after all" on the replied post takes the reply back (post new again) and the same text can be copied again; the copy time was recorded',
+    noNotice && !!handRow && handRow.created_at <= handRow.posted_at && handRow.job_id === null && !!undone && status3 === 'new' && copiedAgain, { noNotice, handRow, status3, copiedAgain })
   await card3.locator('[data-not-posted]').click()
   await win.click('[data-nav="settings"]')
 

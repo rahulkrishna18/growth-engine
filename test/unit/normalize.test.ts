@@ -96,3 +96,24 @@ describe('helpers', () => {
     expect(keywordMatches('Helpdesk tickets pile up', [['helpdesk', 'support'], ['ticket', 'queue']], contains)).toEqual([['helpdesk'], ['ticket']])
   })
 })
+
+describe('counts shown without words (18 Nov 2026)', () => {
+  const card = 'Feed post\nAda Lovelace\nEngineer\n2d •\nFollow\nPart 2 will apply it to a real use case.\n\n#Oracle #NLP\n\n'
+  it('LinkedIn: three bare numbers at the end are reactions, comments and reposts, not post text', () => {
+    const c = cleanLinkedIn(`${card}13\n4\n1\n​`)
+    expect(c.body).toBe('Part 2 will apply it to a real use case.\n\n#Oracle #NLP')
+    expect(c.counts).toEqual({ likes: 13, comments: 4, shares: 1, views: null })
+  })
+  it('LinkedIn: with fewer numbers only reactions are certain; the labels from the page say the rest', () => {
+    expect(cleanLinkedIn(`${card}13\n2\n\u200b`).counts).toEqual({ likes: 13, comments: null, shares: null, views: null })
+    expect(cleanLinkedIn(`${card}13\n2`).body).toMatch(/#NLP\n\n13\n2$/)   // no footer line: the post's own text
+    const labelled = cleanLinkedIn(`${card}13\n2\n​\n13 reactions\n2 reposts`)
+    expect(labelled.body).toBe('Part 2 will apply it to a real use case.\n\n#Oracle #NLP')
+    expect(labelled.counts).toEqual({ likes: 13, comments: null, shares: 2, views: null })
+  })
+  it('Reddit: counts read beside the post on the classic search page are kept', () => {
+    const p = normalizeFoundPost({ platform: 'reddit', url: 'https://old.reddit.com/r/Rag/comments/1xyhf48/x/', title: 'T', body: 'Hey everyone', author: 'a', headline: '', community: 'Rag', postedAt: '', relativeTime: '', query: '', counts: { likes: 2, replies: 7 }, fullText: true }, 0)
+    expect(p.counts).toMatchObject({ likes: 2, comments: 7 })
+    expect(p.url).toBe('https://www.reddit.com/r/Rag/comments/1xyhf48/')
+  })
+})

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ClipboardCopy, ExternalLink, Lightbulb, MessageSquare, Search, Sparkles } from 'lucide-react'
+import { ClipboardCopy, ExternalLink, MessageSquare, Search, Sparkles } from 'lucide-react'
 import { MAX_POSTS_PER_PHRASE, PLATFORMS, PLATFORM_LABEL, type DiscoveredPost, type FoundPost, type Platform } from '@shared/types'
 import { normalizeFoundPost, type RawFoundPost } from '@shared/normalize'
 import { Engagement, ExpandableText } from '../components/PostCard'
@@ -42,7 +42,7 @@ export function Discover() {
 
   return (
     <div>
-      <PageHeader title="Quick search" subtitle="Search without saving the results. Suggest a reply or Why this post? keeps that one post in the current project's Discovery, so its AI drafts and your reply are tracked." />
+      <PageHeader title="Quick search" subtitle="Search without saving the results. Suggest a reply keeps that one post in the current project's Discovery (where it gets its match score), so its AI drafts and your reply are tracked." />
       <Card className="mb-6">
         <form onSubmit={(e) => { e.preventDefault(); search() }} className="grid gap-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -100,16 +100,16 @@ function PostCard({ post: found }: { post: FoundPost }) {
   const limit = COMMENT_LIMIT[post.platform]
   // AI drafts need the post kept in a project: the current one (its facts and
   // brand rules guide the AI). Then the Inbox's reply panel takes over here.
-  const [kept, setKept] = useState<{ post: DiscoveredPost; start: 'suggest' | 'why'; project: string } | null>(null)
+  const [kept, setKept] = useState<{ post: DiscoveredPost; project: string } | null>(null)
   const [saving, setSaving] = useState(false)
   const aiReady = !!ai?.configured
   const notReady = !currentProject ? 'Choose or create a project first (sidebar).' : auth?.user?.role === 'admin' ? 'Add the AI key in Settings → AI first.' : 'AI is not set up yet; ask an administrator.'
-  const keep = async (start: 'suggest' | 'why') => {
+  const keep = async () => {
     if (!currentProject) return
     setSaving(true); setStatus(null)
     const r = await window.jsd.posts.saveFound(currentProject.id, found)
     setSaving(false)
-    if (r.ok) setKept({ post: r.value, start, project: currentProject.name })
+    if (r.ok) setKept({ post: r.value, project: currentProject.name })
     else setStatus({ tone: 'bad', text: r.error })
   }
   const setPostStatus = async (s: DiscoveredPost['status']) => {
@@ -119,7 +119,7 @@ function PostCard({ post: found }: { post: FoundPost }) {
   }
 
   // Not posted by the app: copied, and the post opened on its site to paste it.
-  // To track the reply, keep the post in a project (Suggest a reply / Why this post?).
+  // To track the reply, keep the post in a project (Suggest a reply).
   const copyOpen = async () => {
     const comment = text.trim()
     if (!comment) return
@@ -146,12 +146,11 @@ function PostCard({ post: found }: { post: FoundPost }) {
       {kept ? (
         <div className="-mx-5 -mb-5 mt-4" data-quick-kept>
           <div className="border-t border-zinc-100 px-5 pt-3 text-[12px] text-zinc-500 dark:border-zinc-800">Saved to the {kept.project} Discovery, with its AI drafts and your reply.</div>
-          <ReplyPanel post={kept.post} start={kept.start} onStatus={setPostStatus} />
+          <ReplyPanel post={kept.post} start="suggest" onStatus={setPostStatus} />
         </div>
       ) : <>
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <Button icon={<Sparkles className="size-4" />} busy={saving} disabled={!aiReady || !currentProject || saving} title={aiReady && currentProject ? `Draft a reply (keeps this post in the ${currentProject.name} Discovery)` : notReady} onClick={() => keep('suggest')} data-quick-suggest>Suggest a reply</Button>
-        <Button variant="secondary" icon={<Lightbulb className="size-4" />} disabled={!aiReady || !currentProject || saving} title={aiReady && currentProject ? 'Why this post fits the project' : notReady} onClick={() => keep('why')} data-quick-why>Why this post?</Button>
+        <Button icon={<Sparkles className="size-4" />} busy={saving} disabled={!aiReady || !currentProject || saving} title={aiReady && currentProject ? `Draft a reply (keeps this post in the ${currentProject.name} Discovery)` : notReady} onClick={() => keep()} data-quick-suggest>Suggest a reply</Button>
         {currentProject && <span className="text-[12px] text-zinc-500">for {currentProject.name}</span>}
       </div>
       <div className="mt-3 flex items-start gap-2">

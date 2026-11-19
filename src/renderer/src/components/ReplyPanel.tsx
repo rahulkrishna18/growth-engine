@@ -1,10 +1,10 @@
-// The reply area of a post card: an AI suggestion (with "Why this post?",
+// The reply area of a post card: an AI suggestion (with
 // "Why this comment?", versions and new versions) or a reply written by
 // hand. Nothing is posted by the app: "Copy & open" copies the text in the box
 // and opens the post on its site, where the person pastes and posts it, then
 // marks it replied here (so it is tracked in reports and analytics).
 import { useEffect, useState } from 'react'
-import { Ban, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, Lightbulb, MessageSquarePlus, RefreshCw, RotateCcw, Sparkles, TriangleAlert } from 'lucide-react'
+import { Ban, Check, ChevronDown, ChevronLeft, ChevronRight, ClipboardCopy, MessageSquarePlus, RefreshCw, RotateCcw, Sparkles, TriangleAlert } from 'lucide-react'
 import {
   ANGLES, ANGLE_LABEL, PLATFORM_LABEL, type Angle, type DiscoveredPost, type Platform, type PromotionRequest, type ReplySuggestion,
 } from '@shared/types'
@@ -18,7 +18,6 @@ const PROMOTION_LABEL: Record<ReplySuggestion['promotionType'], { text: string; 
   subtle_promotion: { text: 'Subtle mention', tone: 'busy' },
   promotional: { text: 'Recommends the project', tone: 'warn' },
 }
-const FIT_TONE = { strong: 'ok', moderate: 'busy', weak: 'warn' } as const
 
 function Disclosure({ title, badge, open, onToggle, children, testId }: { title: string; badge?: React.ReactNode; open: boolean; onToggle(): void; children: React.ReactNode; testId: string }) {
   return (
@@ -31,19 +30,9 @@ function Disclosure({ title, badge, open, onToggle, children, testId }: { title:
   )
 }
 
-function WhyPost({ s, open, onToggle }: { s: ReplySuggestion; open: boolean; onToggle(): void }) {
-  return (
-    <Disclosure title="Why this post?" testId="why-post" open={open} onToggle={onToggle}
-      badge={<Badge tone={FIT_TONE[s.fitStrength]} icon={false}>{s.fitStrength === 'strong' ? 'Strong fit' : s.fitStrength === 'moderate' ? 'Moderate fit' : 'Weak fit'} · {s.relevanceScore}</Badge>}>
-      <p>{s.whyPost}</p>
-      {s.respondingTo && <p className="mt-1.5 italic">Responding to: “{s.respondingTo}”</p>}
-      {s.summary && <p className="mt-1.5 text-zinc-500">In short: {s.summary}</p>}
-    </Disclosure>
-  )
-}
-
-// start: opened from Quick search's Suggest a reply / Why this post?, so that one runs straight away.
-export function ReplyPanel({ post, start, onStatus, onReplied }: { post: DiscoveredPost; start?: 'suggest' | 'why'; onStatus(status: DiscoveredPost['status']): void; onReplied?(post: DiscoveredPost): void }) {
+// start: opened from Quick search's Suggest a reply, so the draft starts straight away.
+// (Why a post is there is the match line above it, T02; "Why this post?" was removed.)
+export function ReplyPanel({ post, start, onStatus }: { post: DiscoveredPost; start?: 'suggest'; onStatus(status: DiscoveredPost['status']): void }) {
   const { ai, auth } = useStore()
   const aiReady = !!ai?.configured
   // Once a reply is posted the composer closes, so the same draft is not
@@ -61,7 +50,6 @@ export function ReplyPanel({ post, start, onStatus, onReplied }: { post: Discove
   const [commentLink, setCommentLink] = useState('')   // optional: the posted comment's own link
   const [error, setError] = useState('')
   const [result, setResult] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null)
-  const [whyPostOpen, setWhyPostOpen] = useState(false)
   const [whyCommentOpen, setWhyCommentOpen] = useState(false)
   const [promotion, setPromotion] = useState<PromotionRequest>(post.ai?.requestedPromotion || 'auto')
   const [angle, setAngle] = useState<Angle | 'auto'>('auto')
@@ -75,16 +63,15 @@ export function ReplyPanel({ post, start, onStatus, onReplied }: { post: Discove
   const writeAnother = (): void => { setComposing(true); setShown(null); setText(''); setVersions(null); setResult(null); setError(''); setCopied('') }
 
   const show = (s: ReplySuggestion): void => { setShown(s); setText(s.comment); setPromotion(s.requestedPromotion) }
-  const suggest = async (openWhy: boolean) => {
+  const suggest = async () => {
     setBusy('suggest'); setError('')
     const r = await window.jsd.ai.suggest(post.id, promotion)
     setBusy('')
-    if (r.ok) { show(r.value); setVersions(null); if (openWhy) setWhyPostOpen(true) } else setError(r.error)
+    if (r.ok) { show(r.value); setVersions(null) } else setError(r.error)
   }
   // A draft is only made when the box is empty; a post kept earlier may already have one.
   useEffect(() => {
-    if (start && aiReady && composing && !shown) suggest(start === 'why')
-    else if (start === 'why') setWhyPostOpen(true)
+    if (start && aiReady && composing && !shown) suggest()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   const regenerate = async () => {
     setBusy('regenerate'); setError('')
@@ -114,7 +101,7 @@ export function ReplyPanel({ post, start, onStatus, onReplied }: { post: Discove
     setBusy('mark'); setResult(null)
     const r = await window.jsd.posts.markReplied(post.id, copied, shown?.id, commentLink.trim() || undefined, copiedAt || undefined)
     setBusy('')
-    if (r.ok) { setResult({ tone: 'ok', text: 'Marked as replied.' }); setText(''); setCopied(''); setCommentLink(''); setComposing(false); onReplied?.(r.value) }
+    if (r.ok) { setResult({ tone: 'ok', text: 'Marked as replied.' }); setText(''); setCopied(''); setCommentLink(''); setComposing(false) }
     else setResult({ tone: 'bad', text: r.error })
   }
 
@@ -145,7 +132,6 @@ export function ReplyPanel({ post, start, onStatus, onReplied }: { post: Discove
 
       {!composing ? (
         <div className="grid gap-2" data-replied>
-          {post.ai && <WhyPost s={post.ai} open={whyPostOpen} onToggle={() => setWhyPostOpen(!whyPostOpen)} />}
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="secondary" icon={<MessageSquarePlus className="size-4" />} onClick={writeAnother} data-write-another>Write another reply</Button>
             {result && <span className={result.tone === 'ok' ? 'text-[12px] text-emerald-600 dark:text-emerald-400' : 'text-[12px] text-red-600 dark:text-red-400'} data-reply-result>{result.text}</span>}
@@ -154,16 +140,14 @@ export function ReplyPanel({ post, start, onStatus, onReplied }: { post: Discove
       ) : (<>
       {!shown ? (
         <div className="mb-3 flex flex-wrap items-center gap-2">
-          <Button icon={<Sparkles className="size-4" />} busy={busy === 'suggest'} disabled={!aiReady || !!busy} title={aiReady ? 'Draft a reply you can edit' : notReady} onClick={() => suggest(false)} data-ai-suggest>Suggest a reply</Button>
-          <Button variant="secondary" icon={<Lightbulb className="size-4" />} disabled={!aiReady || !!busy} title={aiReady ? 'Why this post fits the project' : notReady} onClick={() => suggest(true)} data-ai-why>Why this post?</Button>
+          <Button icon={<Sparkles className="size-4" />} busy={busy === 'suggest'} disabled={!aiReady || !!busy} title={aiReady ? 'Draft a reply you can edit' : notReady} onClick={() => suggest()} data-ai-suggest>Suggest a reply</Button>
           <Select value={promotion} onChange={(e) => setPromotion(e.target.value as PromotionRequest)} className="w-44" title="How much the reply may mention the project">
-            <option value="auto">Mention: let AI decide</option><option value="none">No mention</option><option value="subtle">Subtle mention</option><option value="promotional">Recommend if asked</option>
+            <option value="auto">Mention: let AI decide</option><option value="none">No mention</option><option value="subtle">Subtle mention</option><option value="promotional">Mention</option>
           </Select>
           {busy === 'suggest' && <span className="text-[12px] text-zinc-500">Reading the post…</span>}
         </div>
       ) : (
         <div className="mb-3 grid gap-2">
-          <WhyPost s={shown} open={whyPostOpen} onToggle={() => setWhyPostOpen(!whyPostOpen)} />
           <div className="flex flex-wrap items-center gap-2 pt-1 text-[12px] text-zinc-500">
             <span className="inline-flex items-center gap-1 font-medium text-indigo-600 dark:text-indigo-400"><Sparkles className="size-3.5" />AI draft</span>
             <span className="inline-flex items-center gap-0.5" data-version>
@@ -212,7 +196,7 @@ export function ReplyPanel({ post, start, onStatus, onReplied }: { post: Discove
           <div className="flex flex-wrap items-center gap-2">
             <span className="text-[12px] text-zinc-500">New version:</span>
             <Select value={promotion} onChange={(e) => setPromotion(e.target.value as PromotionRequest)} className="w-44" title="How much it may mention the project" data-regen-promotion>
-              <option value="auto">Mention: let AI decide</option><option value="none">No mention</option><option value="subtle">Subtle mention</option><option value="promotional">Recommend if asked</option>
+              <option value="auto">Mention: let AI decide</option><option value="none">No mention</option><option value="subtle">Subtle mention</option><option value="promotional">Mention</option>
             </Select>
             <Select value={angle} onChange={(e) => setAngle(e.target.value as Angle | 'auto')} className="w-40" title="The approach of the new version" data-regen-angle>
               <option value="auto">Next angle</option>

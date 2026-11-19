@@ -20,6 +20,7 @@ export interface RawFoundPost {
   relativeTime: string      // e.g. "16h" (LinkedIn)
   query: string
   counts?: { likes?: number | null; replies?: number | null; reposts?: number | null; views?: number | null } | null
+  fullText?: boolean        // body is the post's whole text, not a search snippet (Reddit's classic search page)
 }
 export interface CleanPost {
   externalId: string
@@ -91,6 +92,9 @@ const LI_MORE = /^(…|\.\.\.)?\s*(see\s+)?(more|less)$|^…\s*see more$|^(see|s
 
 export function cleanLinkedIn(raw: string): { body: string; counts: EngagementCounts; relativeTime: string } {
   const lines = String(raw || '').replace(/ /g, ' ').replace(/\r/g, '').split('\n')
+  // LinkedIn ends its icon-only footer with a zero-width line (Nov 2026).
+  const iconFooter = /^[\u200b-\u200d\ufeff]+$/.test(lines.filter((l) => l.trim()).pop()?.trim() || '')
+  for (let i = 0; i < lines.length; i += 1) lines[i] = lines[i].replace(/[\u200b-\u200d\ufeff]/g, '')
   // Header: up to the "Follow"-type button, else up to the "16h •" line.
   let start = 0
   let relativeTime = ''
@@ -123,6 +127,21 @@ export function cleanLinkedIn(raw: string): { body: string; counts: EngagementCo
     const others = LI_OTHERS.exec(l)
     if (others) { const n = parseCount(others[1]); if (counts.likes === null && n !== null) counts.likes = n + 1; inFooter = true; end -= 1; continue }
     break
+  }
+  // LinkedIn's footer without words (Nov 2026): the reactions, comments and
+  // reposts as bare numbers beside icons, in that order, each shown only when
+  // above zero, then the zero-width line. Three numbers are all three; with
+  // fewer, only the first is known for sure (reactions), the rest stay unknown.
+  // Without that line a number at the end is the post's own text.
+  if (!inFooter && iconFooter) {
+    let n = 0
+    while (n < 3 && end - n > start + 1 && LI_BARE_NUMBER.test(lines[end - 1 - n].trim())) n += 1
+    if (n) {
+      const values = lines.slice(end - n, end).map((l) => parseCount(l.trim()))
+      counts.likes = values[0]
+      if (n === 3) { counts.comments = values[1]; counts.shares = values[2] }
+      end -= n
+    }
   }
   const body = lines.slice(start, end)
     .filter((l) => !LI_MORE.test(l.trim()))
@@ -158,6 +177,8 @@ export function normalizeFoundPost(raw: RawFoundPost, fetchedAt: number): CleanP
   } else if (raw.platform === 'reddit') {
     const c = cleanReddit(title, body)
     body = c.body; counts = c.counts
+    // The classic search page reads the counts beside the post (browser.js).
+    if (raw.counts) counts = { ...counts, likes: parseCount(raw.counts.likes ?? null) ?? counts.likes, comments: parseCount(raw.counts.replies ?? null) ?? counts.comments }
   } else {
     body = body.trim()
     const x = raw.counts || {}

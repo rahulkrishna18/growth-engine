@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ArrowBigUp, ExternalLink, Eye, MessageCircle, Repeat2, ThumbsUp } from 'lucide-react'
-import { PLATFORM_LABEL, type DiscoveredPost, type EngagementCounts, type Platform } from '@shared/types'
+import { PLATFORM_LABEL, matchLevel, type DiscoveredPost, type MatchLevel, type EngagementCounts, type Platform } from '@shared/types'
 import { exactTime, timeAgo } from '../lib/format'
 import { ReplyPanel } from './ReplyPanel'
 import { Badge, Card, PlatformMark, cx } from './ui'
@@ -69,8 +69,14 @@ export function ExpandableText({ text, lines = 6 }: { text: string; lines?: numb
   )
 }
 
-// onReplied: a reply was marked posted (the Inbox offers "Not posted after all", as the post leaves New).
-export function PostCard({ post, onStatus, onReplied }: { post: DiscoveredPost; onStatus(status: DiscoveredPost['status']): void; onReplied?(post: DiscoveredPost): void }) {
+// The AI's match with the product (T02): strong 70+, moderate 40–69, weak below 40.
+const MATCH_BADGE: Record<MatchLevel, { label: string; tone: 'ok' | 'warn' | 'neutral'; why: string }> = {
+  strong: { label: 'Strong match', tone: 'ok', why: 'Why it matches' },
+  moderate: { label: 'Moderate match', tone: 'warn', why: 'Why it is a moderate match' },
+  weak: { label: 'Weak match', tone: 'neutral', why: 'Why it is a weak match' },
+}
+
+export function PostCard({ post, onStatus }: { post: DiscoveredPost; onStatus(status: DiscoveredPost['status']): void }) {
   const matched = [...new Set(post.keywordMatches.flat())]
   return (
     <Card className={cx('min-w-0 p-0', post.status === 'dismissed' && 'opacity-70')}>
@@ -83,6 +89,7 @@ export function PostCard({ post, onStatus, onReplied }: { post: DiscoveredPost; 
               {post.community && <span className="text-[12.5px] text-zinc-500">r/{post.community}</span>}
               {post.status === 'commented' && <Badge tone="ok">Commented</Badge>}
               {post.status === 'dismissed' && <Badge tone="neutral" icon={false}>Dismissed</Badge>}
+              {post.match && <span title={post.match.why} data-match-score={post.match.score}><Badge tone={MATCH_BADGE[matchLevel(post.match.score)].tone} icon={false}>{MATCH_BADGE[matchLevel(post.match.score)].label} · {post.match.score}</Badge></span>}
             </div>
             {post.authorHeadline && <div className="truncate text-[12px] text-zinc-500">{post.authorHeadline}</div>}
             <div className="mt-0.5 text-[11.5px] text-zinc-400" data-post-times>
@@ -90,7 +97,7 @@ export function PostCard({ post, onStatus, onReplied }: { post: DiscoveredPost; 
                 {post.postedAt ? `Posted ${post.postedAtApprox ? 'about ' : ''}${timeAgo(post.postedAt)}` : 'Posting time unknown'}
               </span>
               <span className="mx-1.5">·</span>
-              <span title={exactTime(post.fetchedAt)}>Found {timeAgo(post.fetchedAt)}</span>
+              <span title={exactTime(post.fetchedAt)}>Found {timeAgo(post.fetchedAt)}{post.source === 'web' ? ' by AI web search' : ''}</span>
             </div>
           </div>
           <button className="inline-flex shrink-0 items-center gap-1 text-[12.5px] text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => window.jsd.system.openExternal(post.url)}>
@@ -98,6 +105,8 @@ export function PostCard({ post, onStatus, onReplied }: { post: DiscoveredPost; 
           </button>
         </div>
 
+        {post.match?.why && <p className="mt-2 text-[12.5px] text-zinc-500" data-match-why>{MATCH_BADGE[matchLevel(post.match.score)].why}: {post.match.why}</p>}
+        {post.source === 'web' && <p className="mt-2 text-[12px] text-zinc-500">The text below is the search result's excerpt; open the post to read all of it.</p>}
         {post.title && <h3 className="selectable mt-3 text-[15px] font-semibold leading-snug [overflow-wrap:anywhere]" data-post-title>{post.title}</h3>}
         <div className="mt-2"><ExpandableText text={post.body} /></div>
 
@@ -111,7 +120,7 @@ export function PostCard({ post, onStatus, onReplied }: { post: DiscoveredPost; 
         </div>
       </div>
 
-      <ReplyPanel post={post} onStatus={onStatus} onReplied={onReplied} />
+      <ReplyPanel post={post} onStatus={onStatus} />
     </Card>
   )
 }

@@ -4,7 +4,7 @@ import { fromJson, stmt, toJson, type DB } from '../database'
 
 export interface ProjectRow {
   id: string; user_id: string; organization_id: string | null; name: string; description: string; context: string; brand_rules: string
-  matching_mode: string; required_keyword_groups: string; exclude_keywords: string; auto_generate: number
+  matching_mode: string; required_keyword_groups: string; exclude_keywords: string; auto_generate: number; web_search: number; ai_match: number
   created_at: number; updated_at: number; deleted_at: number | null; owner_name?: string | null
 }
 interface PlatformRow {
@@ -13,11 +13,14 @@ interface PlatformRow {
 
 export const emptyPlatform = (platform: Platform): ProjectPlatform => ({ platform, enabled: false, searchQueries: [], requiredKeywordGroups: [], excludeKeywords: [], filters: {} })
 
+// AI match is stored as a flag (ai_match); its matching_mode column keeps high_recall.
+const storedMode = (m: MatchingMode): string => (m === 'ai' ? 'high_recall' : m)
+
 export function insertProject(db: DB, id: string, userId: string, p: ProjectInput, now = Date.now()): void {
   db.transaction(() => {
-    stmt(db, `INSERT INTO projects (id, user_id, name, description, context, brand_rules, matching_mode, required_keyword_groups, exclude_keywords, auto_generate, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, userId, p.name, p.description, p.context, p.brandRules, p.matchingMode,
-      toJson(p.requiredKeywordGroups), toJson(p.excludeKeywords), p.autoGenerate ? 1 : 0, now, now)
+    stmt(db, `INSERT INTO projects (id, user_id, name, description, context, brand_rules, matching_mode, required_keyword_groups, exclude_keywords, auto_generate, web_search, ai_match, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(id, userId, p.name, p.description, p.context, p.brandRules, storedMode(p.matchingMode),
+      toJson(p.requiredKeywordGroups), toJson(p.excludeKeywords), p.autoGenerate ? 1 : 0, p.webSearch ? 1 : 0, p.matchingMode === 'ai' ? 1 : 0, now, now)
     savePlatforms(db, id, p.platforms)
   })()
 }
@@ -25,8 +28,8 @@ export function insertProject(db: DB, id: string, userId: string, p: ProjectInpu
 export function updateProject(db: DB, id: string, p: ProjectInput, now = Date.now()): void {
   db.transaction(() => {
     stmt(db, `UPDATE projects SET name = ?, description = ?, context = ?, brand_rules = ?, matching_mode = ?, required_keyword_groups = ?,
-      exclude_keywords = ?, auto_generate = ?, updated_at = ? WHERE id = ?`).run(p.name, p.description, p.context, p.brandRules, p.matchingMode,
-      toJson(p.requiredKeywordGroups), toJson(p.excludeKeywords), p.autoGenerate ? 1 : 0, now, id)
+      exclude_keywords = ?, auto_generate = ?, web_search = ?, ai_match = ?, updated_at = ? WHERE id = ?`).run(p.name, p.description, p.context, p.brandRules, storedMode(p.matchingMode),
+      toJson(p.requiredKeywordGroups), toJson(p.excludeKeywords), p.autoGenerate ? 1 : 0, p.webSearch ? 1 : 0, p.matchingMode === 'ai' ? 1 : 0, now, id)
     savePlatforms(db, id, p.platforms)
   })()
 }
@@ -74,8 +77,8 @@ export function toProject(db: DB, r: ProjectRow): Project {
   }
   return {
     id: r.id, userId: r.user_id, ownerName: r.owner_name ?? undefined, name: r.name, description: r.description, context: r.context,
-    brandRules: r.brand_rules, matchingMode: r.matching_mode as MatchingMode, requiredKeywordGroups: fromJson<string[][]>(r.required_keyword_groups, []),
-    excludeKeywords: fromJson<string[]>(r.exclude_keywords, []), autoGenerate: !!r.auto_generate, platforms,
+    brandRules: r.brand_rules, matchingMode: (r.ai_match ? 'ai' : r.matching_mode) as MatchingMode, requiredKeywordGroups: fromJson<string[][]>(r.required_keyword_groups, []),
+    excludeKeywords: fromJson<string[]>(r.exclude_keywords, []), autoGenerate: !!r.auto_generate, webSearch: !!r.web_search, platforms,
     createdAt: r.created_at, updatedAt: r.updated_at, stats: projectStats(db, r.id),
   }
 }

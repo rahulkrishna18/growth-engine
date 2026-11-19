@@ -237,6 +237,63 @@ describe('Reddit', () => {
     expect(visited.slice(1)).toEqual(['https://www.linkedin.com/in/ann-lee/recent-activity/shares/', 'https://www.linkedin.com/in/ann-lee/recent-activity/comments/'])
     expect(r.used).toBe(3)
   })
+  // T18 (D10): Reddit answers HTTP 403 to its .json endpoints; numbers come from our own profile pages.
+  const profilePage = (pages: Record<string, unknown>) => {
+    const visited: string[] = []
+    let url = ''
+    return { visited, page: {
+      goto: async (u: string) => { url = u; visited.push(u) },
+      waitForTimeout: async () => {},
+      evaluate: async () => pages[url] ?? { items: [], user: '', url, title: 'Reddit', things: 0 },
+    } }
+  }
+  const COMMENTS = 'https://old.reddit.com/user/me/comments/?sort=new&limit=100'
+  const SUBMITTED = 'https://old.reddit.com/user/me/submitted/?sort=new&limit=100'
+  it('Analytics: comments and posts from our profile pages (one page each); no reply count for comments; removed and older ones said so', async () => {
+    const { page, visited } = profilePage({
+      [COMMENTS]: { url: COMMENTS, things: 3, items: [
+        { id: 't1_c1', score: 4, comments: null, text: 'That  tracks with what practitioners find.', permalink: '/r/Ai4Privacy/comments/1xvk0d1/t/c1/', at: 1000 },
+        { id: 't1_gone', score: 1, comments: null, text: '[removed]', permalink: '/r/x/comments/abc/t/gone/', at: 900 },
+      ] },
+      [SUBMITTED]: { url: SUBMITTED, things: 1, items: [{ id: 't3_p1', score: 12, comments: 3, text: 'My post', permalink: '/r/x/comments/p1/my_post/', at: 800 }] },
+    })
+    const items = [
+      { key: 'a', kind: 'comment', externalId: 't1_c1', pageUrl: 'https://www.reddit.com/r/Ai4Privacy/comments/1xvk0d1/' },
+      { key: 'b', kind: 'comment', externalId: 't1_gone', pageUrl: 'u' },
+      { key: 'c', kind: 'comment', externalId: 't1_old', pageUrl: 'u' },
+      { key: 'd', kind: 'post', externalId: 't3_p1', pageUrl: 'u' },
+    ]
+    const r = await e.collectReddit(page, items, 5)
+    expect(visited).toEqual([COMMENTS, SUBMITTED])
+    expect(r.used).toBe(2)
+    expect(r.results).toEqual([
+      { key: 'a', source: 'profile_page', metrics: { likes: 4, replies: null, shares: null, views: null, extra: {} }, text: 'That tracks with what practitioners find.' },
+      { key: 'b', gone: true, missing: 'removed or deleted' },
+      { key: 'c', missing: 'not among your newest 100 comments on your Reddit profile' },
+      { key: 'd', source: 'profile_page', metrics: { likes: 12, replies: 3, shares: null, views: null, extra: {} } },
+    ])
+    // Comments only: the posts page is not loaded; no .json request anywhere.
+    const only = profilePage({ [COMMENTS]: { url: COMMENTS, things: 1, items: [] } })
+    await e.collectReddit(only.page, [items[0]], 5)
+    expect(only.visited).toEqual([COMMENTS])
+  })
+  it('Analytics: an unreadable profile page is an error, not "missing"; the page limit is kept', async () => {
+    const { page } = profilePage({ [COMMENTS]: { items: [], url: 'https://old.reddit.com/login', title: 'Log in', things: 0 } })
+    expect((await e.collectReddit(page, [{ key: 'a', kind: 'comment', externalId: 't1_c1', pageUrl: 'u' }], 5)).results).toEqual([{ key: 'a', error: 'not signed in to Reddit' }])
+    const limited = profilePage({})
+    const r = await e.collectReddit(limited.page, [{ key: 'a', kind: 'comment', externalId: 't1_c1', pageUrl: 'u' }, { key: 'b', kind: 'post', externalId: 't3_p', pageUrl: 'u' }], 1)
+    expect(r.results).toContainEqual({ key: 'b', error: 'page limit reached' })
+    expect(limited.visited).toHaveLength(1)
+  })
+  it('finds our comment on a post from our profile comments page (only comments on that post)', async () => {
+    const { page, visited } = profilePage({ [COMMENTS]: { url: COMMENTS, things: 3, items: [
+      { id: 't1_mine', score: 1, comments: null, text: 'That tracks with what a lot of practitioners find.', permalink: '/r/Ai4Privacy/comments/1xvk0d1/for_pii/mine/', at: 2000 },
+      { id: 't1_elsewhere', score: 1, comments: null, text: 'That tracks with what a lot of practitioners find.', permalink: '/r/other/comments/zzz/t/elsewhere/', at: 2100 },
+    ] } })
+    const r = await e.findComment('reddit', page, { postUrl: 'https://www.reddit.com/r/Ai4Privacy/comments/1xvk0d1/for_pii/', text: 'That tracks with what a lot of practitioners find.', after: 1000, before: 3000 })
+    expect(r).toMatchObject({ found: 1, id: 't1_mine', url: 'https://www.reddit.com/r/Ai4Privacy/comments/1xvk0d1/for_pii/mine/', used: 1 })
+    expect(visited).toEqual([COMMENTS])
+  })
   it('counts direct replies, including the ones Reddit folds into "more"', () => {
     const body = [listing(), listing(t1('t1_c', 'me', 'x', listing(t1('t1_d', 'a', 'r1'), t1('t1_e', 'b', 'r2'), { kind: 'more', data: { count: 3 } })))]
     expect(e.redditReplyCount(body)).toBe(5)
