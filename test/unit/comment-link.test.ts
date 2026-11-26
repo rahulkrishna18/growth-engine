@@ -1,7 +1,7 @@
 // A pasted link to our own comment (Mark as replied): its ID on each
 // platform, and links that are not a comment on that post refused.
 import { describe, expect, it } from 'vitest'
-import { commentFromLink, postFromLink } from '../../src/main/services/comment-link'
+import { commentFromLink, expandLink, isShortLink, postFromLink } from '../../src/main/services/comment-link'
 
 describe('comment link', () => {
   it('X: a reply link gives x:<id>; the post itself and other sites are refused', () => {
@@ -46,5 +46,19 @@ describe('post link (Mark as posted in Compose)', () => {
     expect(postFromLink('x', 'https://twitter.com/Ada/status/123?s=20')).toEqual({ ok: true, value: 'https://x.com/Ada/status/123' })
     expect(postFromLink('x', 'https://x.com/Ada').ok).toBe(false)
     expect(postFromLink('x', 'https://example.com/Ada/status/1').ok).toBe(false)
+  })
+
+  it('short links (lnkd.in, Reddit share links) are followed to the full link, then read', async () => {
+    const hops: Record<string, string> = {
+      'https://lnkd.in/p/gy5uSSa2': 'https://www.linkedin.com/feed/update/urn:li:ugcPost:7527127570715250690/?dashCommentUrn=urn%3Ali%3Afsd_comment%3A%287529185538248167424%2Curn%3Ali%3AugcPost%3A7527127570715250690%29',
+      'https://www.reddit.com/r/test/s/AbC123': '/r/test/comments/abc12/some_title/def34/',
+    }
+    const fake = (async (url: string) => ({ headers: new Headers(hops[url] ? { location: hops[url] } : {}) })) as unknown as typeof fetch
+    const li = await expandLink('https://lnkd.in/p/gy5uSSa2', fake)
+    expect(commentFromLink('linkedin', 'https://www.linkedin.com/feed/update/urn:li:ugcPost:7527127570715250690/', li)).toMatchObject({ ok: true, value: { id: 'urn:li:comment:(ugcPost:7527127570715250690,7529185538248167424)' } })
+    const rd = await expandLink('https://www.reddit.com/r/test/s/AbC123', fake)
+    expect(commentFromLink('reddit', 'https://www.reddit.com/r/test/comments/abc12/some_title/', rd)).toMatchObject({ ok: true, value: { id: 't1_def34' } })
+    expect(isShortLink('https://www.linkedin.com/feed/update/urn:li:activity:1/')).toBe(false)
+    expect(await expandLink('https://x.com/a/status/1', fake)).toBe('https://x.com/a/status/1')   // full links are not fetched
   })
 })

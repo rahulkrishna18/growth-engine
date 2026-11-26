@@ -11,7 +11,7 @@ import { fileManager } from '../lib/platform'
 
 type Preset = 'today' | 'yesterday' | '7d' | '30d' | 'month' | 'last_month' | 'custom'
 type Kind = 'all' | 'comments' | 'posts' | 'changes' | 'problems'
-const PAGE = 50
+const PAGE = 20 // actions per page (Rahul 23 Nov: 20)
 
 const pad = (n: number): string => String(n).padStart(2, '0')
 const toInput = (ms: number): string => { const d = new Date(ms); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` }

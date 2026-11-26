@@ -25,6 +25,8 @@ import { projectFor } from './projects'
 const DAY = 86_400_000
 const REUSE_MS = 30 * 60_000
 const FETCH_TIMEOUT = 10_000
+const GAP_MS = 600        // between searches: one at a time, not a burst
+const RETRY_MS = 2_000
 const failed = (e: unknown): { ok: false; error: string; code?: string } => (e instanceof AiError ? { ok: false, error: e.message, code: e.code } : { ok: false, error: String((e as Error)?.message || e) })
 const feedBase = (): string | undefined => (!app.isPackaged && process.env.JSD_NEWS_BASE ? process.env.JSD_NEWS_BASE : undefined)
 
@@ -36,15 +38,17 @@ export function newsState(user: PublicUser, projectId: string): Result<NewsState
   return projectFor(user, String(projectId)) ? { ok: true, value: state(String(projectId)) } : { ok: false, error: 'That project does not exist or is not yours.' }
 }
 
-// One AI request: five news topics from the project's facts.
+// One AI request: five news topics from the project's facts. Suggest again
+// asks for topics other than the current ones (else the same five come back).
 export async function suggestNewsTopics(user: PublicUser, projectId: string): Promise<Result<NewsState>> {
   const project = projectFor(user, String(projectId))
   if (!project) return { ok: false, error: 'That project does not exist or is not yours.' }
   if (!aiStatusBase().configured) return { ok: false, error: 'AI is not set up yet. Add news topics yourself, or ask an administrator to add the API key in Settings → AI.', code: 'AI_NOT_CONFIGURED' }
   try {
-    const r = await runAi<{ topics: { topic: string }[] }>({ kind: 'news_topics', user, projectId: project.id, effort: 'low', system: NEWS_TOPICS_SYSTEM, prompt: newsTopicsPrompt(project), schema: NEWS_TOPICS_SCHEMA })
-    const topics = cleanTopics(r.data.topics)
-    if (!topics.length) return { ok: false, error: 'No news topics came back. Add some yourself.' }
+    const current = getNewsTopics(db(), project.id)
+    const r = await runAi<{ topics: { topic: string }[] }>({ kind: 'news_topics', user, projectId: project.id, effort: 'low', system: NEWS_TOPICS_SYSTEM, prompt: newsTopicsPrompt(project, current), schema: NEWS_TOPICS_SCHEMA })
+    const topics = cleanTopics(r.data.topics, current)
+    if (!topics.length) return { ok: false, error: current.length ? 'No new news topics came back. Try again, or add some yourself.' : 'No news topics came back. Add some yourself.' }
     setNewsTopics(db(), project.id, topics)
     return { ok: true, value: state(project.id) }
   } catch (e) { return failed(e) }
@@ -62,6 +66,17 @@ async function fetchFeed(url: string): Promise<FeedItem[]> {
   if (!r.ok) throw new Error(`Google News answered ${r.status}`)
   return parseNewsFeed(await r.text())
 }
+const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+// Google News refuses quick bursts (429): one more try after a pause.
+const fetchFeedAgain = (url: string): Promise<FeedItem[]> => fetchFeed(url).catch(async () => { await wait(RETRY_MS); return fetchFeed(url) })
+// One topic: the exact phrase first; when that finds nothing this week, all of
+// its words anywhere (a technical phrase rarely appears word for word in headlines).
+async function searchTopic(topic: string, leaveOut: string[]): Promise<FeedItem[]> {
+  const exact = await fetchFeedAgain(newsSearchUrl(topic, leaveOut, feedBase()))
+  if (exact.length || !/\s/.test(topic.trim())) return exact
+  await wait(GAP_MS)
+  return fetchFeedAgain(newsSearchUrl(topic, leaveOut, feedBase(), false))
+}
 
 const refreshing = new Set<string>()
 export async function refreshNews(user: PublicUser, projectId: string, now = Date.now()): Promise<Result<NewsRefreshResult>> {
@@ -76,10 +91,16 @@ export async function refreshNews(user: PublicUser, projectId: string, now = Dat
     const reused = !!last && now - last < REUSE_MS
     let added = 0
     const failedTopics: string[] = []
+    const emptyTopics: string[] = []
     if (!reused) {
       const leaveOut = project.excludeKeywords
-      const results = await Promise.all(topics.map((t) => fetchFeed(newsSearchUrl(t, leaveOut, feedBase()))
-        .then((items) => ({ topic: t, items }), (e: Error) => { failedTopics.push(t); log(`[news] "${t}": ${e.message}`, 'warn'); return { topic: t, items: [] as FeedItem[] } })))
+      const results: { topic: string; items: FeedItem[] }[] = []
+      for (const [n, t] of topics.entries()) {
+        if (n) await wait(GAP_MS)
+        const items = await searchTopic(t, leaveOut).catch((e: Error) => { failedTopics.push(t); log(`[news] "${t}": ${e.message}`, 'warn'); return null })
+        if (items && !items.length) emptyTopics.push(t)
+        results.push({ topic: t, items: items || [] })
+      }
       if (failedTopics.length === topics.length) return { ok: false, error: 'Google News could not be reached. Check the internet connection and try again.' }
       // One story per headline: the most outlets covering it, the first topic that found it.
       const known = knownStoryKeys(db(), project.id)
@@ -102,7 +123,7 @@ export async function refreshNews(user: PublicUser, projectId: string, now = Dat
     const ranked = await rank(user, project, now)
     logActivity(db(), { userId: user.id, userName: user.name, projectId: project.id, action: 'news_refreshed', detail: reused ? 'reused' : `${added} new stories` })
     log(`[news] ${project.name}: ${reused ? 'reused the last fetch' : `${added} new stories`}, ${ranked} ranked${failedTopics.length ? `; no answer for ${failedTopics.join(', ')}` : ''}`)
-    return { ok: true, value: { ...state(project.id, now), added, ranked, reused, failedTopics } }
+    return { ok: true, value: { ...state(project.id, now), added, ranked, reused, failedTopics, emptyTopics } }
   } catch (e) { return failed(e) } finally { refreshing.delete(project.id) }
 }
 

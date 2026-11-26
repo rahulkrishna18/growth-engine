@@ -66,8 +66,8 @@ try {
   await win.waitForSelector('[data-setup-form]', { timeout: 15000 })
   await win.fill('[data-setup-form] [data-name]', 'Test Admin')
   await win.fill('[data-setup-form] [data-email]', 'admin@example.com')
-  await win.fill('[data-setup-form] [data-password]', 'correct horse 1')
-  await win.fill('[data-setup-form] [data-password-repeat]', 'correct horse 1')
+  await win.fill('[data-setup-form] [data-password]', 'correct horse 1!')
+  await win.fill('[data-setup-form] [data-password-repeat]', 'correct horse 1!')
   await win.click('[data-setup-form] [data-submit]')
   await win.waitForSelector('[data-user-name]', { timeout: 15000 })
 
@@ -129,13 +129,51 @@ try {
   const noticed = notes.some((t) => /^Signed in to LinkedIn\. Saving and closing/.test(t))
   record('E11b', 'Signing in is detected and the sign-in window closes by itself', !!loginWin && noticed && !!autoClosed && loginWin.isClosed(), { noticed, autoClosed: !!autoClosed, windowClosed: loginWin?.isClosed() })
 
-  // Reddit draft: open in (stand-in) Chrome with the draft in the link.
+  // Reddit in Compose: Copy & open copies the post and opens Reddit's post page
+  // with the title and body in the link (Open draft in Chrome is off for now).
+  await app.evaluate(({ shell }) => { globalThis.opened = []; shell.openExternal = async (url) => { globalThis.opened.push(url) } })
   await win.click('[data-nav="compose"]')
   await win.click('button:visible:has-text("Reddit")')
   await win.fill('[data-reddit-subreddit]', 'test')
   await win.fill('[data-reddit-title]', 'E2E title & more?')
   await win.fill('[data-reddit-body]', 'Line one\nLine two')
-  await win.click('[data-reddit-open]')
+  const chromeButton = await win.locator('[data-reddit-open]').count()
+  await win.click('[data-compose-copy-open="reddit"]')
+  const redditOpened = await until(async () => (await app.evaluate(() => globalThis.opened)).find((u) => u.includes('reddit.com')), 5000)
+  const ru = redditOpened ? new URL(redditOpened) : null
+  const clip = await app.evaluate(({ clipboard }) => clipboard.readText())
+  // The HTML copy keeps the lines and the blank line when pasted into a rich editor.
+  const clipHtml = await app.evaluate(async ({ clipboard }) => { const [item] = await clipboard.read(); return item?.types.includes('text/html') ? (await item.getType('text/html')).text() : '' })
+  record('E11c', 'Reddit Copy & open: copies title and body (plain text and HTML with the paragraphs), opens r/test/submit with both filled in; no Open draft in Chrome button',
+    chromeButton === 0 && ru?.pathname === '/r/test/submit' && ru.searchParams.get('title') === 'E2E title & more?' && ru.searchParams.get('text') === 'Line one\nLine two' && clip === 'E2E title & more?\n\nLine one\nLine two'
+    && clipHtml.includes('<p>E2E title &amp; more?</p><p><br></p><p>Line one</p><p>Line two</p>') && await win.isVisible('[data-compose-copied="reddit"]'),
+    { chromeButton, redditOpened, clip, clipHtml })
+
+  // Mark as posted (Reddit Copy & open): recorded without a link (the card asks
+  // for it), with a link (the post ID known); a wrong link refused; taken back.
+  await win.click('[data-compose-mark-posted="reddit"]')
+  const markedNotice = await win.textContent('[data-compose-posted="reddit"]', { timeout: 5000 }).catch(() => '')
+  const handPost = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.title === 'E2E title & more?' && p.status === 'unconfirmed' && !p.thingId), 5000)
+  const emptied = (await win.inputValue('[data-reddit-title]')) === ''
+  // The marked post counts: Copy & open now waits for the 10-minute gap between Reddit posts.
+  const cooldown = await win.locator('[data-compose-copy-open="reddit"]').isDisabled()
+  // A second one through the API (the gap is for publishing; marking is not blocked).
+  const badMark = await win.evaluate(() => window.jsd.reddit.markedByHand({ subreddit: 'test', title: 'E2E linked post', text: '', flair: '', link: 'https://example.com/nope' }))
+  const badLink = badMark.ok ? '' : badMark.error
+  await win.evaluate(() => window.jsd.reddit.markedByHand({ subreddit: 'test', title: 'E2E linked post', text: '', flair: '', link: 'https://www.reddit.com/r/test/comments/abc123/e2e_linked_post/' }))
+  const linked = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.title === 'E2E linked post'), 5000)
+  await app.evaluate(({ dialog }) => { dialog.showMessageBox = async () => ({ response: 1 }) })
+  await win.locator('[data-reddit-not-posted-after-all]').first().click()
+  const takenBack = await until(async () => (await win.evaluate((id) => window.jsd.reddit.list().then((l) => l.find((p) => p.id === id)?.status), handPost?.id)) === 'cancelled', 5000)
+  record('E11d', 'Reddit Mark as posted: recorded (no link: not confirmed, asks for the link; with a link: its ID); counts for the gap between posts; a wrong link refused; the form emptied; "Not posted after all" takes it back',
+    /Marked as posted/.test(markedNotice) && !!handPost && /Paste its link/.test(handPost.note || '') && emptied && cooldown && /not a Reddit post link/.test(badLink)
+    && linked?.thingId === 't3_abc123' && !!takenBack, { markedNotice, handPost: handPost && { status: handPost.status, note: handPost.note }, linked: linked && { status: linked.status, thingId: linked.thingId }, badLink, cooldown, takenBack })
+
+  // Both taken back, so the Chrome draft below is not held by the gap between posts.
+  if (linked) await win.evaluate((id) => window.jsd.reddit.cancel(id), linked.id)
+
+  // The Chrome draft flow stays in the main process (no button for now): tested through the API.
+  await win.evaluate(() => window.jsd.reddit.openDraft({ subreddit: 'test', title: 'E2E title & more?', text: 'Line one\nLine two', flair: '' }))
   const opened = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.status === 'draft_open'), 10000)
   const args = await until(() => (fs.existsSync(chromeLog) ? fs.readFileSync(chromeLog, 'utf8').trim().split('\n') : null), 5000)
   const url = args && args.find((a) => a.startsWith('https://'))
@@ -154,7 +192,7 @@ try {
   // Posting limit: Reddit posts are 10 minutes apart, so a second draft is refused for now.
   await win.fill('[data-reddit-title]', 'E2E second draft')
   const limited = await until(async () => {
-    const b = win.locator('[data-reddit-open]')
+    const b = win.locator('[data-compose-copy-open="reddit"]')
     const t = await win.textContent('[data-post-limit="reddit"]')
     return (await b.isDisabled()) && /Next Reddit post at/.test(t) ? t : null
   }, 20000)
@@ -168,10 +206,10 @@ try {
     d.prepare("UPDATE created_posts SET opened_at = opened_at - 660000, created_at = created_at - 660000 WHERE platform = 'reddit'").run()
     d.close()
   }
-  await until(async () => !(await win.locator('[data-reddit-open]').isDisabled()), 25000)
+  await until(async () => !(await win.locator('[data-compose-copy-open="reddit"]').isDisabled()), 25000)
 
   // Second draft: no History hit; "I've posted" then the paste-a-link fallback.
-  await win.click('[data-reddit-open]')
+  await win.evaluate(() => window.jsd.reddit.openDraft({ subreddit: 'test', title: 'E2E second draft', text: '', flair: '' }))
   const second = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.title === 'E2E second draft' && p.status === 'draft_open'), 15000)
   await win.click('[data-reddit-posted]')
   const unconfirmed = await until(async () => (await win.evaluate(() => window.jsd.reddit.list())).find((p) => p.title === 'E2E second draft' && p.status === 'unconfirmed'), 120000, 1000)

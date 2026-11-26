@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, ChevronRight, FolderKanban, Globe, Inbox as InboxIcon, Radar, Search, Sparkles } from 'lucide-react'
-import { PLATFORMS, PLATFORM_LABEL, MODERATE_MATCH, STRONG_MATCH, type DiscoveredPost, type DiscoveryResult, type DiscoveryRun, type LeftOut, type Platform, type PostAiFilter, type PostMatchFilter, type PostPage, type PostSort, type PostStatus } from '@shared/types'
+import { PLATFORMS, PLATFORM_LABEL, MODERATE_MATCH, STRONG_MATCH, type DiscoveredPost, type DiscoveryResult, type DiscoveryRun, type EmptyPhrase, type LeftOut, type Platform, type PostAiFilter, type PostMatchFilter, type PostPage, type PostSort, type PostStatus } from '@shared/types'
 import { PostCard } from '../components/PostCard'
 import { StyleRefreshReminder } from '../components/StyleRefreshReminder'
 import { Badge, Button, EmptyState, Input, Notice, PageHeader, PlatformMark, Segmented, Select, cx } from '../components/ui'
@@ -90,6 +90,7 @@ export function Inbox({ onOpenProjects }: { onOpenProjects(): void }) {
                 ? <>
                   <div><b>{r.added} new</b> of {r.found} kept{r.updated ? ` · ${r.updated} seen before` : ''}{r.duplicates ? ` · ${r.duplicates} duplicates` : ''}</div>
                   {r.searched !== undefined && <div className="mt-0.5 text-zinc-500" data-left-out={r.platform}>{r.searched} returned by the search{r.leftOut?.total ? `; ${r.leftOut.total} left out: ${leftOutText(r.leftOut)}` : ''}</div>}
+                  {r.emptyPhrases?.length ? <EmptyPhrases platform={r.platform} items={r.emptyPhrases} /> : null}
                 </>
                 : <span className="text-red-700 dark:text-red-300">{r.error}</span>}</div>
             </div>
@@ -208,6 +209,20 @@ function leftOutText(l: LeftOut): string {
   if (l.excluded) parts.push(`${l.excluded} with a leave-out word`)
   if (l.other) parts.push(`${l.other} other`)
   return parts.join(', ')
+}
+// X phrases with no posts: X's own "No results" means the phrase is too narrow;
+// an error, sign-in page or empty page means X did not search (often a limit).
+function EmptyPhrases({ platform, items }: { platform: Platform; items: EmptyPhrase[] }) {
+  const list = (e: EmptyPhrase[]) => e.map((x) => `"${x.phrase}"`).join(', ')
+  const none = items.filter((e) => e.shown === 'no_results')
+  const blocked = items.filter((e) => e.shown !== 'no_results')
+  const signedOut = blocked.some((e) => e.shown === 'signed_out')
+  return (
+    <div className="mt-1 space-y-0.5 text-zinc-500" data-empty-phrases={platform}>
+      {none.length > 0 && <div data-empty-none>No posts this week for {list(none)}. Shorter phrases find more on {PLATFORM_LABEL[platform]}: Projects → {PLATFORM_LABEL[platform]} → Reshuffle.</div>}
+      {blocked.length > 0 && <div className="text-amber-700 dark:text-amber-300" data-empty-blocked>{PLATFORM_LABEL[platform]} showed {signedOut ? 'its sign-in page' : 'no results page at all'} for {list(blocked)}{signedOut ? ': reconnect it in Accounts.' : ': it may be limiting searches. Try again later.'}</div>}
+    </div>
+  )
 }
 // Enough posts to judge, and the keywords kept under a fifth of them.
 const mostlyLeftOut = (r: DiscoveryResult): boolean => r.ok && r.searched !== undefined && r.searched >= 10 && (r.leftOut?.total ?? 0) >= r.searched * 0.8

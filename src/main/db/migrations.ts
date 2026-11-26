@@ -26,6 +26,8 @@ export const MIGRATIONS: Migration[] = [
   { version: 10, name: 'AI match as a matching mode', up: (db) => db.exec(SQL_010_AI_MATCH) },
   { version: 11, name: 'Reddit post text instead of the search card', up: (db) => db.exec(SQL_011_FULL_TEXT) },
   { version: 12, name: 'LinkedIn counts shown as bare numbers: out of the post text, into the counts', up: recleanLinkedIn },
+  // D12 (20 Nov 2026): automatic reply suggestions and AI web search are not offered for now.
+  { version: 13, name: 'Automatic suggestions and AI web search off', up: (db) => db.exec('UPDATE projects SET auto_generate = 0, web_search = 0') },
 ]
 
 // LinkedIn's footer counts without words ("13", "4", "1") were kept as the

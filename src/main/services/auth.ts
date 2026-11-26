@@ -2,7 +2,8 @@
 // at a time; every IPC call is checked against them in the main process.
 //
 //   Passwords: bcrypt (bcryptjs, cost 12, as in the Growth Engine). At least
-//   8 characters; at most 72 bytes, because bcrypt ignores anything longer.
+//   8 characters with a letter, a number and a special character (D15, new
+//   passwords only); at most 72 bytes, because bcrypt ignores anything longer.
 //   Sign-in: one generic error for a wrong email or password; 10 failures for
 //   an email within 15 minutes lock it for the rest of that window.
 //   Sessions: a random token; only its SHA-256 is stored. Without "Keep me
@@ -27,6 +28,7 @@ import {
 } from '../db/repos/users'
 import { log } from './logger'
 import { THIS_COMPUTER, osOf } from '@shared/platform'
+import { missingPasswordRules } from '@shared/password'
 
 const BCRYPT_COST = 12
 const SESSION_MS = 12 * 60 * 60 * 1000
@@ -64,6 +66,8 @@ const changed = (): void => { events.emit('change', authState()) }
 // ---- validation (shared with user management) ----
 export function passwordProblem(password: string): string | null {
   if (typeof password !== 'string' || password.length < 8) return 'Use at least 8 characters for the password.'
+  const missing = missingPasswordRules(password)
+  if (missing.length) return `The password also needs ${missing.length > 1 ? `${missing.slice(0, -1).join(', ')} and ${missing[missing.length - 1]}` : missing[0]}.`
   if (Buffer.byteLength(password, 'utf8') > 72) return 'Use at most 72 bytes for the password (bcrypt ignores anything longer).'
   return null
 }

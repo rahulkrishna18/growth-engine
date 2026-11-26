@@ -236,7 +236,7 @@ The renderer runs with `contextIsolation: true`, `sandbox: true` and
 | File | Purpose | Functionality |
 |---|---|---|
 | `config.ts` | AI settings | API key (Settings, encrypted with the system key store, else `ANTHROPIC_API_KEY`), model choice, status shown to users. |
-| `client.ts` | Anthropic client | One function for all AI calls: rate limits (100 requests per person per hour, 800 per app per day), structured JSON output by schema, prompt caching of the system prompt, server-side fallback on Claude 5.5 models, error mapping, usage logging (`ai_usage`). |
+| `client.ts` | Anthropic client | One function for all AI calls: rate limits (100 requests per person per hour, 250 per app per day), structured JSON output by schema, prompt caching of the system prompt, server-side fallback on Claude 5.5 models, error mapping, usage logging (`ai_usage`). |
 | `prompts.ts` | Prompts and schemas | The per-project system prompt (house style, promotion rules, project facts), the user prompts (analyse a post, regenerate with an angle, draft a post) and their JSON schemas. |
 | `drafter.ts` | AI features | `suggestReply` (**one call** returns Why this post?, the draft and Why this comment?), `regenerateReply` (new version with the next/chosen angle), `replyVersions`, `draftPost` (Compose), `autoSuggest` (background, up to 20 new posts, two at a time). |
 | `text.ts` | Output clean-up | Removes dashes, emojis and arrows; trims X replies to 280 characters at a sentence end; corrects the "mentions the project" label. |

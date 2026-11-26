@@ -158,13 +158,13 @@ describe('projects', () => {
     expect(currentProjectId(ann)).toBe(a2.value.id)
   })
 
-  it('discovery uses the platform phrases, project + platform keywords, project mode', () => {
+  it('discovery uses the platform phrases and AI match; saved keywords are not used while hidden', () => {
     const ann = user('ann', 'member')
     const p = createProject(ann, input({ matchingMode: 'high_recall' }))
     if (!p.ok) throw new Error(p.error)
     expect(discoveryConfig(p.value, 'reddit')).toEqual({
       queries: ['helpdesk software, recommendations'],
-      keywords: { requiredKeywordGroups: [['helpdesk', 'support'], ['small team']], excludeKeywords: ['hiring', 'meme'], matchingMode: 'high_recall' },
+      keywords: { requiredKeywordGroups: [], excludeKeywords: [], matchingMode: 'ai' },
       filters: { sort: 'relevance', time: 'month', limit: 20 },
     })
   })

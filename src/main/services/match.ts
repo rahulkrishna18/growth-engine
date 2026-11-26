@@ -5,7 +5,7 @@
 // posts" in the background, or when the person asks; one run per project at
 // a time. A run scores every unscored post, including posts found while it
 // runs, with 3 requests at a time; the AI limits (100 requests per person per
-// hour, 800 a day for the app) are the only cap. A post the AI leaves out of
+// hour, 250 a day for the app) are the only cap. A post the AI leaves out of
 // its answer is sent up to 3 more times.
 import type { MatchRun, PublicUser, Result } from '@shared/types'
 import { db } from '../db'

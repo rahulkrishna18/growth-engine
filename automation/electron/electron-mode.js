@@ -113,6 +113,8 @@ async function clearCookies(platform, { domain, name } = {}) {
   return { removed };
 }
 
+const LABELS = { linkedin: 'LinkedIn', reddit: 'Reddit', x: 'X' };
+
 // ---- hidden windows ----
 async function openHiddenWindow(platform, token, child, show = false) {
   sessionFor(platform);
@@ -127,10 +129,10 @@ async function openHiddenWindow(platform, token, child, show = false) {
   await win.loadURL(`data:text/html;charset=utf-8,<title>${token}</title>`);
   // Development: JG_SHOW_AUTOMATION_WINDOWS=1 (npm run start:show) shows the
   // automation windows, without taking focus, to watch the jobs run.
-  if (process.env.JG_SHOW_AUTOMATION_WINDOWS === '1') { win.setTitle(`Automation (${platform}) - Growth Engine POC dev`); win.showInactive(); }
+  if (process.env.JG_SHOW_AUTOMATION_WINDOWS === '1') { win.setTitle(`Automation (${LABELS[platform] || platform}) - Growth Engine (developer view)`); win.showInactive(); }
   // The worker asked for a visible window (LinkedIn discovery, see
   // worker/commands.js): shown in front, without taking focus.
-  else if (show) { win.setTitle(`${platform === 'linkedin' ? 'LinkedIn' : platform} discovery (visible) - Growth Engine`); win.showInactive(); win.moveTop(); }
+  else if (show) { win.setTitle(`${LABELS[platform] || platform} discovery - Growth Engine`); win.showInactive(); win.moveTop(); }
   return {};
 }
 function closeWindow(token) {
@@ -238,7 +240,7 @@ function openLoginWindow(platform, { onDetected, onClosed }) {
   const ses = sessionFor(platform);
   const rule = SIGN_IN[platform];
   const win = new BrowserWindow({
-    width: 1100, height: 850, title: `Sign in to ${platform} (Growth Engine POC)`,
+    width: 1100, height: 850, title: `Sign in to ${LABELS[platform] || platform} - Growth Engine`,
     webPreferences: { partition: partition(platform), sandbox: true, contextIsolation: true, nodeIntegration: false },
   });
   const current = async () => ((await ses.cookies.get({ name: rule.cookie }).catch(() => []))[0] || {}).value || '';

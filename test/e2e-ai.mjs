@@ -42,8 +42,8 @@ try {
   await win.uncheck('[data-setup-form] [data-remember]')
   await win.fill('[data-setup-form] [data-name]', 'Ada Admin')
   await win.fill('[data-setup-form] [data-email]', 'ada@example.com')
-  await win.fill('[data-setup-form] [data-password]', 'admin pass 123')
-  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123')
+  await win.fill('[data-setup-form] [data-password]', 'admin pass 123!')
+  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123!')
   await win.click('[data-setup-form] [data-submit]')
   await win.waitForSelector('[data-user-name]', { timeout: 15000 })
 
@@ -53,13 +53,14 @@ try {
   await win.click('[data-setup-mode] [data-option="manual"]')
   await win.fill('[data-field="name"]', 'Helpdesk Copilot')
   await win.fill('[data-field="description"]', 'Drafts first replies for support teams.')
-  await win.fill('[data-field="group-1"]', 'helpdesk, support desk')
   await win.fill('[data-field="queries-reddit-1"]', 'helpdesk backlog')
-  await win.check('[data-field="autoGenerate"]')
+  const autoBox = await win.locator('[data-field="autoGenerate"]').count()
   await win.click('[data-save-project]')
   await win.waitForSelector('[data-project-name]', { timeout: 10000 })
-  const project = (await win.evaluate(() => window.jsd.projects.list()))[0]
-  record('A1', 'Project editor: "suggest replies automatically" is saved with the project', project?.autoGenerate === true, { autoGenerate: project?.autoGenerate })
+  // D12: no "suggest replies automatically" in the editor; still tested here, switched on through the API.
+  const saved = (await win.evaluate(() => window.jsd.projects.list()))[0]
+  const project = (await win.evaluate(async (p) => window.jsd.projects.update(p.id, { ...p, autoGenerate: true }), saved)).value
+  record('A1', 'Project editor: no "suggest replies automatically" (D12), saved off; the API can still switch it on', autoBox === 0 && saved?.autoGenerate === false && project?.autoGenerate === true, { autoBox, autoGenerate: project?.autoGenerate })
 
   // ---- two posts in the inbox ----
   const owner = withDb((d) => d.prepare('SELECT id FROM users').get().id)
@@ -73,6 +74,7 @@ try {
     ins.run(postIds[1], owner, project.id, 'reddit', 'reddit:b', 'https://example.com/reddit/b', 'Support desk backlog after launch', 'Our support desk backlog doubled after launch week.', 'u/launch_ops', 'startups', now - 7_200_000, now - 60_000, now - 60_000, JSON.stringify([['support desk']]), 'hash-b', now, now)
   })
   await win.click('[data-nav="inbox"]')
+  await win.selectOption('[data-inbox-match]', 'all') // keywords hidden: every project uses AI match, Strong is the default filter
   await win.selectOption('[data-inbox-sort]', 'posted') // reload with the new rows
   await win.selectOption('[data-inbox-sort]', 'fetched')
   await until(async () => /of 2/.test(await win.textContent('[data-page-info]')), 10000)
@@ -91,11 +93,11 @@ try {
   record('A3', '"Why this comment?" explains the draft', /canned reply that answers the post/.test(whyComment), whyComment.slice(0, 80))
 
   // ---- Regenerate with a chosen angle: a second version; versions can be browsed ----
-  await card.locator('[data-regen-angle]').selectOption('counterpoint')
+  await card.locator('[data-regen-angle]').selectOption('question')
   await card.locator('[data-ai-regenerate]').click()
   const second = await until(async () => { const v = await card.locator('[data-reply]').inputValue(); return v !== first && /Test version/.test(v) ? v : null }, 10000)
   const v2 = await card.locator('[data-version]').textContent()
-  record('A4', 'Regenerate: a new version with the chosen angle, numbered 2 of 2', !!second && /counterpoint/.test(second) && /version 2 of 2/.test(v2) && /Counterpoint/.test(await card.locator('[data-reply-panel]').textContent()), { second: second?.slice(0, 50), v2 })
+  record('A4', 'Regenerate: a new version with the chosen angle, numbered 2 of 2', !!second && /question/.test(second) && /version 2 of 2/.test(v2) && /A real question/.test(await card.locator('[data-reply-panel]').textContent()), { second: second?.slice(0, 50), v2 })
 
   await card.locator('[data-version] button[title="Previous version"]').click()
   const back = await until(async () => { const v = await card.locator('[data-reply]').inputValue(); return v === first ? v : null }, 5000)
@@ -268,6 +270,7 @@ try {
       VALUES (?, ?, ?, 'reddit', 'reddit:c', 'https://example.com/reddit/c', 'Answers all over the place', 'Our agents all answer differently.', 'u/c', '', 'sysadmin', ?, 0, '', ?, ?, 1, 0, NULL, NULL, ?, 'hash-c', 'new', ?, ?)`)
     .run(styled, owner, project.id, Date.now(), Date.now(), Date.now(), JSON.stringify([['helpdesk']]), Date.now(), Date.now()))
   await win.click('[data-nav="inbox"]')
+  await win.selectOption('[data-inbox-match]', 'all') // keywords hidden: every project uses AI match, Strong is the default filter
   await win.selectOption('[data-inbox-sort]', 'posted')
   await win.selectOption('[data-inbox-sort]', 'fetched')
   const card3 = win.locator('[data-inbox-list] > *', { has: win.locator(`[data-post="${styled}"]`) })
@@ -282,12 +285,14 @@ try {
   withDb((d) => d.prepare("UPDATE style_profiles SET platform_read_at = ? WHERE platform = 'reddit'").run(Date.now() - 31 * 86_400_000))
   await win.click('[data-nav="projects"]')
   await win.click('[data-nav="inbox"]')
+  await win.selectOption('[data-inbox-match]', 'all') // keywords hidden: every project uses AI match, Strong is the default filter
   const reminder = await win.textContent('[data-style-reminder]', { timeout: 10000 }).catch(() => '')
   const refreshOff = await win.locator('[data-style-reminder-refresh="reddit"]').isDisabled().catch(() => null)   // Reddit not connected here
   await win.click('[data-style-reminder-not-now="reddit"]')
   const gone = await until(async () => (await win.locator('[data-style-reminder]').count()) === 0, 5000)
   await win.click('[data-nav="projects"]')
   await win.click('[data-nav="inbox"]')
+  await win.selectOption('[data-inbox-match]', 'all') // keywords hidden: every project uses AI match, Strong is the default filter
   await win.waitForSelector('[data-inbox-list]', { timeout: 10000 })
   const stillGone = (await win.locator('[data-style-reminder]').count()) === 0
   const snoozed = withDb((d) => d.prepare("SELECT value FROM settings WHERE key = 'styleRefreshSnooze:reddit'").get()?.value)
@@ -326,11 +331,11 @@ try {
   record('A13', 'Narrow window: icon rail with working navigation; wide again: full sidebar', !!narrow && labelHidden && navWorks && !!wide, { narrow, wide })
 
   // ---- a member: sees the status, cannot change AI settings ----
-  await win.evaluate(() => window.jsd.users.create({ name: 'Max Member', email: 'max@example.com', password: 'member pass 1', role: 'member' }))
+  await win.evaluate(() => window.jsd.users.create({ name: 'Max Member', email: 'max@example.com', password: 'member pass 1!', role: 'member' }))
   await win.click('[data-sign-out]')
   await win.waitForSelector('[data-signin-form]', { timeout: 10000 })
   await win.fill('[data-signin-form] [data-email]', 'max@example.com')
-  await win.fill('[data-signin-form] [data-password]', 'member pass 1')
+  await win.fill('[data-signin-form] [data-password]', 'member pass 1!')
   await win.click('[data-signin-form] [data-submit]')
   await win.waitForSelector('[data-user-name]', { timeout: 10000 })
   const member = await win.evaluate(async () => ({

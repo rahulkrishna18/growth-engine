@@ -47,8 +47,17 @@ try {
   await win.uncheck('[data-setup-form] [data-remember]')
   await win.fill('[data-setup-form] [data-name]', 'Ada Admin')
   await win.fill('[data-setup-form] [data-email]', 'Ada@Example.com')
-  await win.fill('[data-setup-form] [data-password]', 'admin pass 123')
-  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123')
+  await win.fill('[data-setup-form] [data-password]', 'admin pass 123!')
+  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123!')
+  const pw = '[data-setup-form] [data-password]'
+  const hidden = await win.getAttribute(pw, 'type')
+  await win.click('[data-setup-form] [data-password] ~ [data-show-password]')
+  const shownType = await win.getAttribute(pw, 'type'); const shownValue = await win.inputValue(pw)
+  const repeatType = await win.getAttribute('[data-setup-form] [data-password-repeat]', 'type')
+  await win.click('[data-setup-form] [data-password] ~ [data-show-password]')
+  const hiddenAgain = await win.getAttribute(pw, 'type')
+  record('P0', 'Sign-up: the eye button shows the typed password and hides it again (each box on its own)',
+    hidden === 'password' && shownType === 'text' && shownValue === 'admin pass 123!' && repeatType === 'password' && hiddenAgain === 'password', { hidden, shownType, repeatType, hiddenAgain })
   await win.click('[data-setup-form] [data-submit]')
   record('P1', 'First run: administrator created and signed in', await win.waitForSelector('[data-user-name]', { timeout: 15000 }).then(() => true).catch(() => false), await win.textContent('[data-user-name]').catch(() => ''))
 
@@ -57,8 +66,11 @@ try {
   record('P2', 'Signed out: the app refuses data calls (checked in the main process)', /Sign in first/.test(guarded), guarded)
 
   await signIn('ada@example.com', 'wrong password')
+  await win.click('[data-signin-form] [data-show-password]')
+  const signInShown = await win.getAttribute('[data-signin-form] [data-password]', 'type')
+  record('P0b', 'Sign-in: the eye button shows the typed password', signInShown === 'text', signInShown)
   const wrong = await win.waitForSelector('[data-signin-error]', { timeout: 10000 }).then((e) => e.textContent())
-  await signIn('ADA@example.com', 'admin pass 123')
+  await signIn('ADA@example.com', 'admin pass 123!')
   const back = await win.waitForSelector('[data-user-name]', { timeout: 10000 }).then(() => true).catch(() => false)
   record('P3', 'Wrong password: one generic message; email is not case-sensitive', /not right/.test(wrong) && back, wrong)
 
@@ -75,15 +87,20 @@ try {
     await win.click('[data-signup-form] [data-submit]')
   }
   await signUp('Sam Self', 'sam@example.com', 'member pass 9')
+  const weak = await win.waitForSelector('[data-signup-error]', { timeout: 10000 }).then((e) => e.textContent()).catch(() => '')
+  const ticks = await win.$$eval('[data-signup-form] [data-password-rule]', (els) => Object.fromEntries(els.map((e) => [e.getAttribute('data-password-rule'), e.getAttribute('data-ok')])))
+  record('P3w', 'Sign up with a password without a special character: refused with what is missing; the list under the box ticks off the rest',
+    /needs a special character/.test(weak) && ticks.length === '1' && ticks.letter === '1' && ticks.number === '1' && ticks.special === '0' && !(await win.evaluate(() => window.jsd.auth.state())).user, { weak, ticks })
+  await signUp('Sam Self', 'sam@example.com', 'member pass 9!')
   await win.waitForSelector('[data-user-name]', { timeout: 15000 }).catch(() => {})
   const sam = await win.evaluate(() => window.jsd.auth.state())
   record('P3a', 'Sign up: Sign in and Sign up tabs shown; a later sign-up is a signed-in member', tabs[0] && tabs[1] && sam.user?.email === 'sam@example.com' && sam.user?.role === 'member', { tabs, user: sam.user && { email: sam.user.email, role: sam.user.role } })
   await signOut()
-  await signUp('Copy Cat', 'ADA@example.com', 'another pass 1')
+  await signUp('Copy Cat', 'ADA@example.com', 'another pass 1!')
   const taken = await win.waitForSelector('[data-signup-error]', { timeout: 10000 }).then((e) => e.textContent()).catch(() => '')
   record('P3b', 'Sign up with an email already used: refused, nobody signed in', /already exists/.test(taken) && !(await win.evaluate(() => window.jsd.auth.state())).user, taken)
   await win.click('[data-tab-signin]')
-  await signIn('ada@example.com', 'admin pass 123')
+  await signIn('ada@example.com', 'admin pass 123!')
   await win.waitForSelector('[data-user-name]', { timeout: 10000 })
 
   // ---- projects ----
@@ -92,17 +109,15 @@ try {
   await win.click('[data-setup-mode] [data-option="manual"]')
   await win.fill('[data-field="name"]', 'Helpdesk Copilot')
   await win.fill('[data-field="description"]', 'Drafts first replies for support teams.')
-  await win.fill('[data-field="group-1"]', 'helpdesk, support desk')
-  await win.fill('[data-field="group-2"]', 'slow, backlog')
-  await win.fill('[data-field="exclude"]', 'hiring')
+  const keywordBoxes = await win.locator('[data-field="group-1"], [data-field="exclude"], [data-keywords-help]').count()
   await win.fill('[data-field="queries-reddit-1"]', 'helpdesk recommendation, small team')
   await win.fill('[data-field="queries-reddit-2"]', 'support backlog')
   await win.click('[data-save-project]')
   await win.waitForSelector('[data-project-name]', { timeout: 10000 })
   const projects = await win.evaluate(() => window.jsd.projects.list())
   const project = projects[0]
-  record('P4', 'Project created from the form, cleaned, and made current', projects.length === 1 && project.name === 'Helpdesk Copilot'
-    && JSON.stringify(project.requiredKeywordGroups) === JSON.stringify([['helpdesk', 'support desk'], ['slow', 'backlog']])
+  record('P4', 'Project created from the form (no keyword boxes, AI match), cleaned, and made current', projects.length === 1 && project.name === 'Helpdesk Copilot'
+    && keywordBoxes === 0 && project.matchingMode === 'ai'
     && JSON.stringify(project.platforms.reddit.searchQueries) === JSON.stringify(['helpdesk recommendation, small team', 'support backlog'])
     && await win.$eval('[data-project-switcher]', (s) => s.value) === project.id, { groups: project.requiredKeywordGroups, queries: project.platforms.reddit.searchQueries })
 
@@ -132,6 +147,7 @@ try {
     }
   })
   await win.click('[data-nav="inbox"]')
+  await win.selectOption('[data-inbox-match]', 'all') // keywords hidden: every project uses AI match, Strong is the default filter
   await win.selectOption('[data-inbox-sort]', 'posted') // reload with the new rows
   await win.selectOption('[data-inbox-sort]', 'fetched')
   const firstPage = await until(async () => { const t = await win.textContent('[data-page-info]'); return /1–20 of 25/.test(t) ? t : null }, 10000)
@@ -161,6 +177,7 @@ try {
   await until(async () => (await win.locator(`[data-post="${ids['x:20']}"]`).count()) > 0, 10000)
   await sleep(300)
   await win.click('[data-nav="inbox"]')
+  await win.selectOption('[data-inbox-match]', 'all') // keywords hidden: every project uses AI match, Strong is the default filter
   const lateMore = await until(async () => (await win.locator(`[data-post="${ids['x:20']}"] [data-see-more]`).count()) > 0, 5000)
   record('P8a', 'A long post first drawn while the Inbox was hidden still shows See more', !!lateMore)
   await win.evaluate((id) => window.jsd.posts.setStatus(id, 'new'), ids['linkedin:3'])
@@ -211,7 +228,7 @@ try {
   // No Users tab, even for an administrator; no role under the name. People join with Sign up (here through the API).
   const adminUsersNav = await win.locator('[data-nav="users"]').count()
   const userMenu = await win.locator('[data-user-menu]').textContent()
-  await win.evaluate(() => window.jsd.users.create({ name: 'Max Member', email: 'max@example.com', password: 'member pass 1', role: 'member' }))
+  await win.evaluate(() => window.jsd.users.create({ name: 'Max Member', email: 'max@example.com', password: 'member pass 1!', role: 'member' }))
   const listed = await win.evaluate(() => window.jsd.users.list()).then((l) => l.some((u) => u.email === 'max@example.com'))
   record('P14', 'No Users tab and no "Administrator" under the name; a new member is saved', adminUsersNav === 0 && !/Administrator/.test(userMenu) && listed, { adminUsersNav, userMenu, listed })
   const me = (await win.evaluate(() => window.jsd.auth.state())).user
@@ -219,7 +236,7 @@ try {
   record('P15', 'The last active administrator cannot be demoted', !demote.ok && /at least one active administrator/.test(demote.error), demote.error)
 
   await signOut()
-  await signIn('max@example.com', 'member pass 1')
+  await signIn('max@example.com', 'member pass 1!')
   await win.waitForSelector('[data-user-name]', { timeout: 10000 })
   const memberView = await win.evaluate(async () => ({
     projects: (await window.jsd.projects.list()).length,
@@ -234,7 +251,7 @@ try {
   record('P17', "A member cannot open someone else's project", memberProject.ok && !otherProject.ok, otherProject.error)
 
   await signOut()
-  await signIn('ada@example.com', 'admin pass 123')
+  await signIn('ada@example.com', 'admin pass 123!')
   await win.waitForSelector('[data-user-name]', { timeout: 10000 })
   const adminSees = (await win.evaluate(() => window.jsd.projects.list())).map((p) => `${p.name} (${p.ownerName})`)
   record('P18', "Administrators see everyone's projects with their owner", adminSees.includes('Max project (Max Member)') && adminSees.length === 2, adminSees)
@@ -242,7 +259,7 @@ try {
   const max = (await win.evaluate(() => window.jsd.users.list())).find((u) => u.email === 'max@example.com')
   await win.evaluate((id) => window.jsd.users.update(id, { active: false }), max.id)
   await signOut()
-  await signIn('max@example.com', 'member pass 1')
+  await signIn('max@example.com', 'member pass 1!')
   const off = await win.waitForSelector('[data-signin-error]', { timeout: 10000 }).then((e) => e.textContent())
   record('P19', 'A switched-off person cannot sign in', /switched off/.test(off), off)
 
@@ -253,7 +270,7 @@ try {
   }
   record('P20', 'Ten wrong attempts lock that email for 15 minutes', /Too many attempts/.test(locked), locked)
 
-  await signIn('ada@example.com', 'admin pass 123')
+  await signIn('ada@example.com', 'admin pass 123!')
   await win.waitForSelector('[data-user-name]', { timeout: 10000 })
   await win.click('[data-nav="projects"]')
   await win.locator('[data-edit-project]').first().click()

@@ -64,8 +64,9 @@ describe('prompts', () => {
 
   it('angles rotate: unused first, then the one used longest ago', () => {
     expect(nextAngle([], ANGLES)).toBe('answer')
-    expect(nextAngle(['answer'], ANGLES)).toBe('experience')
-    expect(nextAngle(['answer', 'experience', 'practical_tip', 'counterpoint', 'question', 'answer'], ANGLES)).toBe('experience')
+    expect(ANGLES).toEqual(['answer', 'practical_tip', 'question'])   // no Own experience or Counterpoint (20 Nov)
+    expect(nextAngle(['answer'], ANGLES)).toBe('practical_tip')
+    expect(nextAngle(['answer', 'experience', 'practical_tip', 'counterpoint', 'question', 'answer'], ANGLES)).toBe('practical_tip')
   })
 })
 
@@ -87,8 +88,8 @@ describe('text clean-up', () => {
     expect(consistentPromotion('non_promotional', 'Split triage first', 'Helpdesk Copilot')).toBe('non_promotional')
   })
   it('test-mode answers have the right shape and follow the requested angle', () => {
-    const r = fakeAnswer('regenerate', regeneratePrompt(post, 'auto', 'counterpoint', [{ comment: 'x', angle: 'answer' }], [])) as { angle: string; comment: string }
-    expect(r.angle).toBe('counterpoint')
+    const r = fakeAnswer('regenerate', regeneratePrompt(post, 'auto', 'question', [{ comment: 'x', angle: 'answer' }], [])) as { angle: string; comment: string }
+    expect(r.angle).toBe('question')
     expect(fakeAnswer('analysis', 'p')).toMatchObject({ whyPost: expect.any(String), fitStrength: 'strong', promotionType: 'non_promotional' })
   })
 })
@@ -122,5 +123,10 @@ describe('search phrases in simple words (T19)', () => {
     expect(p).toMatch(/use none of them.*"support backlog", "say 'hi'"/)
     expect(p).not.toMatch(/<b>/)
     expect(phrasesPrompt({ platform: 'X', name: 'A', description: 'd', context: '', current: [], count: 5 })).not.toMatch(/fresh set/)
+  })
+  it('X phrases are 1 to 3 words, one idea each (X needs every word in the post)', () => {
+    expect(phrasesPrompt({ platform: 'X', name: 'A', description: 'd', context: '', current: [], count: 5 })).toMatch(/each X phrase is 1 to 3 words \(2 is best\)/)
+    expect(phrasesPrompt({ platform: 'Reddit', name: 'A', description: 'd', context: '', current: [], count: 5 })).not.toMatch(/X phrase/)
+    expect(SETUP_SYSTEM).toMatch(/each X phrase is 1 to 3 words/)
   })
 })

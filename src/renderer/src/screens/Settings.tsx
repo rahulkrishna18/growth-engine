@@ -6,6 +6,7 @@ import { Badge, Button, Card, Input, Notice, PageHeader, PlatformMark, Segmented
 import { useStore } from '../lib/store'
 import { keyStore, systemName } from '../lib/platform'
 import { readMessage } from '@shared/style-messages'
+import { PasswordRules } from '../components/PasswordRules'
 
 interface Health { savedLoginCookie: boolean; session: string; search?: string; withFullText?: number; seconds: number }
 interface Diagnosis { outcome: string; httpStatus?: number | null; finalUrl?: string; error?: string }
@@ -128,7 +129,7 @@ function AccountCard() {
       </dl>
       <form onSubmit={change} className="grid gap-3 md:grid-cols-3" data-change-password>
         <Input type="password" value={current} onChange={(e) => setCurrent(e.target.value)} placeholder="Current password" required />
-        <Input type="password" value={next} onChange={(e) => setNext(e.target.value)} placeholder="New password (8+ characters)" required />
+        <div><Input type="password" value={next} onChange={(e) => setNext(e.target.value)} placeholder="New password" required data-new-password />{next && <PasswordRules password={next} />}</div>
         <Input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} placeholder="Repeat new password" required />
         <div className="md:col-span-3 flex items-center gap-3">
           <Button type="submit" variant="secondary">Change password</Button>

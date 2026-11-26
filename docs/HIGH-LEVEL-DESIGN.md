@@ -252,7 +252,7 @@ erDiagram
 | Search phrases | 5 per platform per project | Editor, main process and discovery |
 | Posts read per phrase | 20 | Editor, main process and worker |
 | Analytics reads | Daily limit per platform; user actions first | Engagement service |
-| AI requests | 100 per person per hour, 800 per day for the app | AI client |
+| AI requests | 100 per person per hour, 250 per day for the app | AI client |
 
 ### 7.3 Reliability
 

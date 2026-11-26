@@ -83,9 +83,10 @@ export function discoveryConfig(project: Project, platform: Platform): { queries
   return {
     queries: p.searchQueries.slice(0, MAX_SEARCH_PHRASES), // projects saved before the limit may have more
     keywords: {
-      requiredKeywordGroups: [...project.requiredKeywordGroups, ...p.requiredKeywordGroups],
-      excludeKeywords: cleanStrings([...project.excludeKeywords, ...p.excludeKeywords]),
-      matchingMode: project.matchingMode,
+      // Keywords are hidden for now: AI match for every project, saved keywords unused.
+      requiredKeywordGroups: [],
+      excludeKeywords: [],
+      matchingMode: 'ai',
     },
     filters: cleanFilters(platform, p.filters),
   }

@@ -850,6 +850,20 @@ async function collectScrollPasses(platform, extract, scrollAndWait, key = (post
   }
   return [...found.values()].slice(0, limit);
 }
+// What an X search page shows when it lists no posts: X's own "No results"
+// page, an error (X limiting searches), a sign-in page, or nothing at all.
+async function xEmptySearchState(page) {
+  try {
+    if (/\/(login|i\/flow)/.test(new URL(page.url()).pathname)) return 'signed_out';
+    return await page.evaluate(() => {
+      const text = (document.querySelector('main') || document.body)?.innerText || '';
+      if (document.querySelector('[data-testid="emptyState"]') || /No results for/i.test(text)) return 'no_results';
+      if (/Something went wrong|Try reloading|rate limit/i.test(text)) return 'error';
+      return 'nothing';
+    });
+  } catch { return 'nothing'; }
+}
+// options.report, when given, gets `shown` for a search with no posts.
 async function xSearch(query, product, options = {}) {
   const ctx = await browser(); const page = await ctx.newPage();
   const captured = captureXSearchTexts(page);
@@ -884,6 +898,11 @@ async function xSearch(query, product, options = {}) {
       maxPasses: 25,
       maxStagnantPasses: 4,
     });
+    if (!discovered.length) {
+      const shown = await xEmptySearchState(page);
+      if (options.report) options.report.shown = shown;
+      console.log(`[x discovery] "${query}": no posts (X showed: ${shown})`);
+    }
     await captured.settle();
     const hydrated = await hydrateXPostBodies(discovered, async (url) => {
       detailLoads += 1;
@@ -1796,4 +1815,4 @@ async function commentIdentity(platform, page, { url, text, profile, earlier, cr
   }
   return null;
 }
-module.exports = { linkedInCountLabels, readRedditSearchPage, buildRedditClassicSearchUrl, connect, logout, cleanupPersistentPages, closeCdpPageTargets, connectOverCdp, platformFromUrl, redditSearch, linkedInSearch, linkedInSearchMany, xSearch, collectScrollPasses, runLinkedInQueries, linkedInProfile, linkedInPermalinksFromPayload, openLinkedInSearch, buildLinkedInSearchUrl, buildRedditSearchUrl, buildXSearchUrl, expandXPostText, xDetailPostText, hydrateXPostBodies, collectXNoteTweetTexts, captureXSearchTexts, extractXArticles, xStatusId, linkedInUrl, xPostUrl, redditPostUrl, comment, commentLengthLimit, xReplyEditor, submitXReply, xPostComposerEditor, submitXPost, createdTweetFromPayload, verifyXPublishedPost, deleteXPost, publishXPost, publishRedditPost, deleteRedditPost, publishLinkedInPost, editLinkedInPost, deleteLinkedInPost, strict, trackEligibility, status, connectionStatus, connectionsFromCookies, redditSessionFromHtml, verifiedConnections, verifyConnection, cdpEndpoint };
+module.exports = { xEmptySearchState, linkedInCountLabels, readRedditSearchPage, buildRedditClassicSearchUrl, connect, logout, cleanupPersistentPages, closeCdpPageTargets, connectOverCdp, platformFromUrl, redditSearch, linkedInSearch, linkedInSearchMany, xSearch, collectScrollPasses, runLinkedInQueries, linkedInProfile, linkedInPermalinksFromPayload, openLinkedInSearch, buildLinkedInSearchUrl, buildRedditSearchUrl, buildXSearchUrl, expandXPostText, xDetailPostText, hydrateXPostBodies, collectXNoteTweetTexts, captureXSearchTexts, extractXArticles, xStatusId, linkedInUrl, xPostUrl, redditPostUrl, comment, commentLengthLimit, xReplyEditor, submitXReply, xPostComposerEditor, submitXPost, createdTweetFromPayload, verifyXPublishedPost, deleteXPost, publishXPost, publishRedditPost, deleteRedditPost, publishLinkedInPost, editLinkedInPost, deleteLinkedInPost, strict, trackEligibility, status, connectionStatus, connectionsFromCookies, redditSessionFromHtml, verifiedConnections, verifyConnection, cdpEndpoint };

@@ -83,11 +83,11 @@ describe('tracked items', () => {
     expect(commentsNeedingId(db(), 'linkedin', 5)).toEqual([])
   })
 
-  it('picks what fits in one job (LinkedIn: one page per post page, shared by our post and our comments on it)', () => {
+  it('picks what fits in one job: as many posts and comments as the budget (LinkedIn pages shared by our post and our comments on it)', () => {
     const due = dueTargets(db(), 'linkedin', NOW + 30 * DAY, 10)
     expect(due.map((t) => t.ref_id).sort()).toEqual(['c1', 'li1'])
     expect(pick('linkedin', due, 4)).toMatchObject({ limit: 1 })         // the post and the comment share its page
-    expect(pick('linkedin', due, 1).targets.map((t) => t.kind).sort()).toEqual(['comment', 'post'])
+    expect(pick('linkedin', due, 1).targets).toHaveLength(1)              // one item counts one, whatever the pages
     expect(pick('x', dueTargets(db(), 'x', NOW + DAY, 10), 1).limit).toBe(1)
   })
 })
@@ -115,13 +115,15 @@ describe('a check', () => {
     expect(getTarget(db(), r.id)).toMatchObject({ state: 'active', next_check_at: NOW + H, note: 'Reddit answered HTTP 503' })
   })
 
-  it('counts the day\'s page checks from the job history (a failed job counts its allowance)', () => {
+  it('counts the day\'s use per post or comment checked, not per page (Rahul, 20 Nov)', () => {
     const job = db().prepare(`INSERT INTO jobs (id, kind, platform, label, args, status, background, created_at, result) VALUES (?, ?, 'linkedin', 'x', ?, ?, 1, ?, ?)`)
-    job.run('j1', 'engagement', JSON.stringify({ limit: 4 }), 'succeeded', NOW - H, JSON.stringify({ results: [], used: 3 }))
-    job.run('j2', 'findComment', JSON.stringify({ limit: 3 }), 'failed', NOW - 2 * H, null)
-    job.run('j3', 'engagement', JSON.stringify({ limit: 4 }), 'succeeded', NOW - 2 * DAY, JSON.stringify({ used: 4 }))
+    job.run('j1', 'engagement', JSON.stringify({ items: [{}, {}], limit: 4 }), 'succeeded', NOW - H, JSON.stringify({ results: [], used: 3 }))   // 2 items, 3 pages: 2
+    job.run('j2', 'findComment', JSON.stringify({ limit: 3 }), 'failed', NOW - 2 * H, null)                                                    // not found: 1
+    job.run('j5', 'findComment', JSON.stringify({ limit: 3 }), 'succeeded', NOW - 2 * H, JSON.stringify({ found: 1, used: 2 }))                  // found: counted when read
+    job.run('j6', 'findPosts', JSON.stringify({ wants: [{}, {}], limit: 3 }), 'succeeded', NOW - 2 * H, JSON.stringify({ results: [{ found: 1 }, { found: 0 }], used: 3 }))   // 1 not found
+    job.run('j3', 'engagement', JSON.stringify({ items: [{}], limit: 4 }), 'succeeded', NOW - 2 * DAY, JSON.stringify({ used: 4 }))
     job.run('j4', 'discover', '{}', 'succeeded', NOW - H, JSON.stringify({ used: 9 }))
-    expect(analyticsUsage(db(), 'linkedin', startOfDay(NOW))).toBe(6)
+    expect(analyticsUsage(db(), 'linkedin', startOfDay(NOW))).toBe(4)
   })
 })
 
@@ -177,6 +179,9 @@ describe('checking one day', () => {
     expect([mine.x.find.length, mine.x.read.map((t) => t.ref_id)]).toEqual([0, ['c3']])
     const yesterday = planDay(db(), { from: startOfDay(NOW, -1), to: startOfDay(NOW), userId: null, now: NOW, freshMs: 0 })
     expect(yesterday.linkedin.read.map((t) => t.ref_id)).toEqual(['c1'])
+    // Last 7 days.
+    const week = { from: startOfDay(NOW, -6), to: startOfDay(NOW, 1) }
+    expect(planDay(db(), { ...week, userId: null, now: NOW + DAY, freshMs: 0 }).linkedin.read.map((t) => t.ref_id)).toContain('c1')   // the 7 days include yesterday
   })
 })
 

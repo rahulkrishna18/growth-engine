@@ -48,12 +48,12 @@ try {
   await win.uncheck('[data-setup-form] [data-remember]')
   await win.fill('[data-setup-form] [data-name]', 'Ada Admin')
   await win.fill('[data-setup-form] [data-email]', 'ada@example.com')
-  await win.fill('[data-setup-form] [data-password]', 'admin pass 123')
-  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123')
+  await win.fill('[data-setup-form] [data-password]', 'admin pass 123!')
+  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123!')
   await win.click('[data-setup-form] [data-submit]')
   await win.waitForSelector('[data-user-name]', { timeout: 15000 })
   const firstScreen = await win.locator('[data-dashboard]').isVisible({ timeout: 10000 }).catch(() => false) || await win.waitForSelector('[data-dashboard]', { timeout: 10000 }).then(() => true).catch(() => false)
-  const max = await win.evaluate(() => window.jsd.users.create({ name: 'Max Member', email: 'max@example.com', password: 'member pass 1', role: 'member' }))
+  const max = await win.evaluate(() => window.jsd.users.create({ name: 'Max Member', email: 'max@example.com', password: 'member pass 1!', role: 'member' }))
   const pa = await win.evaluate(() => window.jsd.projects.create({ name: 'Helpdesk Copilot', description: 'd', context: '', brandRules: '', matchingMode: 'strict', requiredKeywordGroups: [], excludeKeywords: [], autoGenerate: false, platforms: { reddit: { platform: 'reddit', enabled: true, searchQueries: ['helpdesk'], requiredKeywordGroups: [], excludeKeywords: [], filters: {} } } }))
   const ada = withDb((d) => d.prepare("SELECT id FROM users WHERE email = 'ada@example.com'").get().id)
   const PA = pa.value.id
@@ -91,6 +91,7 @@ try {
 
   // ---- dashboard ----
   await win.click('[data-nav="inbox"]')
+  await win.selectOption('[data-inbox-match]', 'all') // keywords hidden: every project uses AI match, Strong is the default filter
   await win.selectOption('[data-project-switcher]', PA)
   await win.click('[data-nav="dashboard"]')
   const tiles = await until(async () => { const v = await win.locator('[data-dashboard-tiles] [data-tile-value]').allTextContents(); return v[0] === '1' ? v : null }, 10000)
@@ -99,6 +100,15 @@ try {
   const detail = await win.locator('[data-recent] [data-action-detail]').first().textContent().catch(() => '')
   const ownFilter = await win.locator('[data-dashboard-project]').count()
   record('R1', "Dashboard is the first screen and follows the sidebar's project (no filter of its own): 7-day counts, recent actions with their details", firstScreen && !!tiles && tiles[1] === '1' && recent === 5 && ownFilter === 0 && /Strong match · 82/.test(detail) && /Why it matches: Why1 the backlog post fits/.test(detail) && !/Why this post/.test(detail) && /Draft1/.test(detail), { tiles, recent, ownFilter })
+  // A long text (one very long word, long lines) wraps inside the detail and never widens the page (Rahul, 20 Nov).
+  const fits = await win.evaluate(() => {
+    const d = document.querySelector('[data-recent] [data-action-detail]')
+    const box = d && [...d.querySelectorAll('.selectable')].pop()
+    if (!d || !box) return null
+    box.textContent = 'x'.repeat(600) + '\n' + 'A long line of the post text that goes on and on. '.repeat(40)
+    return { detail: d.scrollWidth <= d.clientWidth + 1, page: document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1 }
+  })
+  record('R1a', 'Action details: long texts wrap inside their column; no sideways scrolling', !!fits && fits.detail && fits.page, fits)
   const chartBars = await win.locator('[data-day-chart] rect.fill-indigo-500').count()
   const waiting = await win.textContent('[data-waiting]')
   record('R2', 'Dashboard: daily chart and posts waiting in Discovery for the sidebar project only (not Max Project)', chartBars >= 1 && waiting === '2', { chartBars, waiting })
@@ -158,6 +168,7 @@ try {
 
   // ---- inbox: AI filters and best fit ----
   await win.click('[data-nav="inbox"]')
+  await win.selectOption('[data-inbox-match]', 'all') // keywords hidden: every project uses AI match, Strong is the default filter
   await win.selectOption('[data-inbox-ai]', 'drafted')
   const drafted = await until(async () => /1–1 of 1/.test(await win.textContent('[data-page-info]')) ? await win.locator('[data-post]').first().getAttribute('data-post') : null, 10000)
   await win.selectOption('[data-inbox-ai]', 'not_drafted')
@@ -182,7 +193,7 @@ try {
   await win.click('[data-sign-out]')
   await win.waitForSelector('[data-signin-form]', { timeout: 10000 })
   await win.fill('[data-signin-form] [data-email]', 'max@example.com')
-  await win.fill('[data-signin-form] [data-password]', 'member pass 1')
+  await win.fill('[data-signin-form] [data-password]', 'member pass 1!')
   await win.click('[data-signin-form] [data-submit]')
   await win.waitForSelector('[data-user-name]', { timeout: 10000 })
   const memberTiles = await until(async () => { const v = await win.locator('[data-dashboard-tiles] [data-tile-value]').allTextContents(); return v.length && v[0] === '1' ? v : null }, 10000)

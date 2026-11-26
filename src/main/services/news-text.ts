@@ -12,12 +12,15 @@ const GOOGLE_NEWS = 'https://news.google.com'
 export interface FeedItem { title: string; outlet: string; link: string; publishedAt: number | null; coverage: number }
 
 // Google News search for one topic over the last 7 days, English, without the
-// project's leave-out words. base: a test server in development only.
-export function newsSearchUrl(topic: string, leaveOut: string[] = [], base = GOOGLE_NEWS): string {
-  const quoted = `"${topic.replace(/["]/g, '').trim()}"`
+// project's leave-out words. exact: the topic as a phrase; otherwise all of its
+// words anywhere (the second try for a topic the phrase finds nothing for).
+// base: a test server in development only.
+export function newsSearchUrl(topic: string, leaveOut: string[] = [], base = GOOGLE_NEWS, exact = true): string {
+  const words = topic.replace(/["]/g, '').trim()
+  const quoted = exact ? `"${words}"` : words
   const minus = leaveOut.map((w) => w.trim()).filter((w) => w && !/["]/.test(w)).slice(0, 10).map((w) => (/\s/.test(w) ? `-"${w}"` : `-${w}`))
   const q = [quoted, ...minus, `when:${NEWS_DAYS}d`].join(' ')
-  return `${base.replace(/\/+$/, '')}/rss/search?${new URLSearchParams({ q, hl: 'en', gl: 'US', ceid: 'US:en' })}`
+  return `${base.replace(/\/+$/, '')}/rss/search?${new URLSearchParams({ q, hl: 'en-US', gl: 'US', ceid: 'US:en' })}`
 }
 
 const decode = (s: string): string => s
@@ -60,13 +63,19 @@ export function englishHeadline(title: string): boolean {
   return letters.length >= 8 && letters.filter((c) => /[A-Za-z]/.test(c)).length / letters.length >= 0.9
 }
 
-// News topics: short phrases, no duplicates, at most five.
-export function cleanTopics(value: unknown): string[] {
+// News topics: short phrases, no duplicates, at most five; leaveOut drops the current ones (Suggest again).
+export function cleanTopics(value: unknown, leaveOut: string[] = []): string[] {
   const out: string[] = []
+  const known = new Set(leaveOut.map((t) => t.toLowerCase()))
   for (const raw of Array.isArray(value) ? value : []) {
     const t = String((raw && typeof raw === 'object' ? (raw as { topic?: unknown }).topic : raw) ?? '').replace(/["“”]/g, '').replace(/\s+/g, ' ').trim()
     if (t.length < 2 || t.length > 60 || t.split(' ').length > 6) continue
-    if (!out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t)
+    if (!known.has(t.toLowerCase()) && !out.some((x) => x.toLowerCase() === t.toLowerCase())) out.push(t)
   }
   return out.slice(0, NEWS_TOPICS_MAX)
+}
+
+// A post from news carries no link: a Google News link the AI still wrote is taken out.
+export function withoutNewsLinks(text: string): string {
+  return String(text || '').replace(/[ \t]*\(?https?:\/\/news\.google\.com\/\S*/gi, '').replace(/[ \t]+$/gm, '')
 }

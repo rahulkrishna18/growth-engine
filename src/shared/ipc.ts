@@ -80,6 +80,7 @@ export const IPC = {
   redditList: 'reddit:list',
   redditOpenDraft: 'reddit:openDraft',
   redditMarkPosted: 'reddit:markPosted',
+  redditMarkedByHand: 'reddit:markedByHand',
   redditCancel: 'reddit:cancel',
   redditSubmitUrl: 'reddit:submitUrl',
   redditRecheck: 'reddit:recheck',
@@ -205,10 +206,11 @@ export interface JsdApi {
     get(query: AnalyticsQuery): Promise<Result<AnalyticsData>>
     item(id: string): Promise<Result<AnalyticsItemDetail>>
     refresh(id: string): Promise<Result>            // check one item now (counts against the day's limit)
-    // Check the posts and comments published that day (items read in the last
-    // 30 minutes are skipped unless force). Runs in the background; progress
+    // Check the posts and comments published that day or in the last 7 days
+    // (items read in the last 30 minutes are skipped unless force); with
+    // platforms, only those platforms. Runs in the background; progress
     // comes as the analyticsCheck event.
-    checkDay(day: { day: string; from: number; to: number; force?: boolean }): Promise<Result<AnalyticsCheckState>>
+    checkDay(day: { day: string; from: number; to: number; force?: boolean; platforms?: Platform[] }): Promise<Result<AnalyticsCheckState>>
     checkState(): Promise<AnalyticsCheckState | null>
     // What Check would use for that day, per platform, and what is left today.
     estimateDay(day: { from: number; to: number }): Promise<Result<AnalyticsDayEstimate>>
@@ -248,6 +250,8 @@ export interface JsdApi {
     list(): Promise<RedditPost[]>
     openDraft(draft: RedditDraft): Promise<Result<RedditPost>>
     markPosted(id: string): Promise<Result>
+    // Copy & open: published on Reddit by the person, marked posted here (link optional)
+    markedByHand(input: RedditDraft & { link?: string; copiedAt?: number }): Promise<Result<RedditPost>>
     cancel(id: string): Promise<Result>
     submitUrl(id: string, url: string): Promise<Result>
     recheck(id: string): Promise<Result>

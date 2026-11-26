@@ -82,6 +82,12 @@ export function RedditPostCard({ post, compact = false }: { post: RedditPost; co
         {(post.status === 'submitted' || post.status === 'live' || post.status === 'removed' || post.status === 'unconfirmed') && (
           <Button variant="secondary" icon={<RefreshCw className="size-4" />} busy={busy === 'recheck'} onClick={() => act('recheck', () => window.jsd.reddit.recheck(post.id))}>Check again</Button>
         )}
+        {post.status === 'unconfirmed' && !post.thingId && (
+          <Button variant="ghost" busy={busy === 'cancel'} title="You marked it as posted but did not post it: take it back" onClick={async () => {
+            if (!await window.jsd.system.confirm('Not posted after all?', 'The post is taken back: it no longer counts in Reports or the daily count.')) return
+            await act('cancel', () => window.jsd.reddit.cancel(post.id))
+          }} data-reddit-not-posted-after-all>Not posted after all</Button>
+        )}
         {post.checkedAt && <span className="text-[11.5px] text-zinc-400">Checked {timeAgo(post.checkedAt)}</span>}
       </div>
       {(post.status === 'unconfirmed' || (post.status === 'draft_open' && !compact)) && (

@@ -16,7 +16,7 @@ export function Projects({ onOpenInbox }: { onOpenInbox(): void }) {
         actions={<Button icon={<Plus className="size-4" />} onClick={() => setEditing('new')} data-new-project>New project</Button>} />
       {!projects.length && (
         <EmptyState icon={<FolderKanban className="size-6" />} title="No projects yet">
-          A project holds the search phrases and keywords for one product or topic. Its Discovery collects the posts it finds.
+          A project holds the search phrases for one product or topic. Its Discovery collects the posts it finds.
         </EmptyState>
       )}
       <div className="grid gap-4 md:grid-cols-2">
@@ -57,8 +57,8 @@ export function Projects({ onOpenInbox }: { onOpenInbox(): void }) {
 // A platform is turned on by its first search phrase (see setPhrase).
 const blankPlatform = (platform: Platform): ProjectPlatform => ({ platform, enabled: false, searchQueries: [], requiredKeywordGroups: [], excludeKeywords: [], filters: { ...NEW_PROJECT_FILTERS[platform] } })
 const toInput = (p: Project | null): ProjectInput => p
-  ? { name: p.name, description: p.description, context: p.context, brandRules: p.brandRules, matchingMode: p.matchingMode, requiredKeywordGroups: p.requiredKeywordGroups, excludeKeywords: p.excludeKeywords, autoGenerate: p.autoGenerate, webSearch: p.webSearch, platforms: p.platforms }
-  : { name: '', description: '', context: '', brandRules: '', matchingMode: 'ai', requiredKeywordGroups: [], excludeKeywords: [], autoGenerate: false, webSearch: true, platforms: { linkedin: blankPlatform('linkedin'), reddit: blankPlatform('reddit'), x: blankPlatform('x') } }
+  ? { name: p.name, description: p.description, context: p.context, brandRules: p.brandRules, matchingMode: p.matchingMode, requiredKeywordGroups: p.requiredKeywordGroups, excludeKeywords: p.excludeKeywords, autoGenerate: false, webSearch: false, platforms: p.platforms }
+  : { name: '', description: '', context: '', brandRules: '', matchingMode: 'ai', requiredKeywordGroups: [], excludeKeywords: [], autoGenerate: false, webSearch: false, platforms: { linkedin: blankPlatform('linkedin'), reddit: blankPlatform('reddit'), x: blankPlatform('x') } }
 // Editing text: groups are lines ("a, b, c" = any of), lists are lines or commas.
 // Keyword groups: one box each, words separated by commas. Two boxes; a
 // project saved earlier with more groups shows them all.
@@ -159,7 +159,7 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
   return (
     <div data-project-editor>
       <button onClick={onDone} className="mb-4 inline-flex items-center gap-1.5 text-[13px] text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200"><ArrowLeft className="size-4" /> Projects</button>
-      <PageHeader title={project ? `Edit ${project.name}` : 'New project'} subtitle="Discovery uses the keywords and search phrases. The context and brand rules guide AI-written replies and posts." />
+      <PageHeader title={project ? `Edit ${project.name}` : 'New project'} subtitle="Discovery uses the search phrases; AI scores every post it finds. The context and brand rules guide AI-written replies and posts." />
       <div className="grid gap-5">
         {!project && (
           <Card>
@@ -208,18 +208,12 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
             <Field label="Context" hint="audience, what it does, proof you can stand behind"><Textarea rows={setup ? 10 : 4} value={form.context} onChange={(e) => set('context', e.target.value)} data-field="context" /></Field>
             {note(setup?.notes.brandRules)}
             <Field label="Brand rules" hint="what replies must never do"><Textarea rows={setup ? 5 : 3} value={form.brandRules} onChange={(e) => set('brandRules', e.target.value)} placeholder="Never name a customer or competitor. Never invent numbers or prices." data-field="brandRules" /></Field>
-            <label className="flex items-start gap-2 text-[13px]">
-              <input type="checkbox" className="mt-0.5" checked={form.autoGenerate} onChange={(e) => set('autoGenerate', e.target.checked)} data-field="autoGenerate" />
-              <span>Suggest replies automatically for new posts after “Find new posts”<span className="block text-[12px] text-zinc-500">Off: suggestions only when you ask. On: up to 20 new posts per run, in the background; uses AI credit.</span></span>
-            </label>
-            <label className="flex items-start gap-2 text-[13px]">
-              <input type="checkbox" className="mt-0.5" checked={form.webSearch} onChange={(e) => set('webSearch', e.target.checked)} data-field="webSearch" />
-              <span>Also search the web with AI on “Find new posts”<span className="block text-[12px] text-zinc-500">The AI plans its own searches from the product and finds up to 15 more posts from the last 30 days on LinkedIn and X (Reddit blocks Anthropic's web search; its own search still runs). At most 5 web searches per run, about 1 US cent each, plus AI credit. Every found post gets a match score either way.</span></span>
-            </label>
+            {/* Suggest replies automatically and AI web search: not offered for now (D12); saving turns both off. */}
           </div>
         </Card>
 
-        <Card>
+        {/* Keywords: hidden for now; every project uses AI match. */}
+        {false && <Card>
           <h2 className="mb-1 text-[14px] font-semibold">Keywords</h2>
           <p className="mb-3 text-[12.5px] text-zinc-500" data-keywords-help>{form.matchingMode === 'ai'
             ? 'Optional with AI match: these words only highlight and rank posts; every post the search finds is kept and the AI decides how well it matches the product. Leave-out words still remove posts.'
@@ -244,7 +238,7 @@ function ProjectEditor({ project, onDone }: { project: Project | null; onDone():
                 : 'A word from box 1 is enough; posts that also match the other box rank higher.'}</span>
           </div>
           <Field label="Leave out posts with" hint="commas or lines" className="mt-4"><Textarea rows={2} value={excludeText} onChange={(e) => setExcludeText(e.target.value)} placeholder="hiring, internship" data-field="exclude" /></Field>
-        </Card>
+        </Card>}
 
         <Card>
           <div className="mb-3 flex items-center justify-between gap-3">

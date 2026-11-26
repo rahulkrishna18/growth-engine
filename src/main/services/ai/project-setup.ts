@@ -12,7 +12,7 @@ import { readPickedDocuments, type DocumentText } from '../documents'
 import { readSite } from '../site-reader'
 import { AiError, runAi } from './client'
 import { aiStatusBase } from './config'
-import { PHRASES_SCHEMA, PHRASES_SYSTEM, SETUP_SCHEMA, SETUP_SYSTEM, phrasesPrompt, setupPrompt, type SetupSite } from './prompts'
+import { PHRASES_SCHEMA, PHRASES_SYSTEM, SETUP_SCHEMA, SETUP_SYSTEM, X_PHRASE_WORDS, phrasesPrompt, setupPrompt, type SetupSite } from './prompts'
 import { tidy } from './text'
 
 interface SetupOut {
@@ -94,7 +94,7 @@ function toInput(d: SetupOut, fallbackName: string): Partial<ProjectInput> {
 
 // Reshuffle (T19): a fresh set of search phrases for one platform, from the
 // project as the editor holds it. Phrases the team has now, and phrases longer
-// than a short search, are dropped; the editor shows the rest for review.
+// than a short search (3 words on X), are dropped; the editor shows the rest for review.
 const MAX_PHRASE_WORDS = 5
 export async function suggestPhrases(user: PublicUser, req: PhraseRequest): Promise<Result<string[]>> {
   if (!aiStatusBase().configured) return { ok: false, error: 'AI is not set up yet, so it cannot suggest phrases.', code: 'AI_NOT_CONFIGURED' }
@@ -105,9 +105,10 @@ export async function suggestPhrases(user: PublicUser, req: PhraseRequest): Prom
   try {
     const r = await runAi<{ phrases: unknown }>({ kind: 'search_phrases', user, projectId: req.projectId || null, effort: 'low', system: PHRASES_SYSTEM, prompt: phrasesPrompt({ platform: PLATFORM_LABEL[req.platform], name, description, context, current, count: MAX_SEARCH_PHRASES }), schema: PHRASES_SCHEMA })
     const had = new Set(current.map((q) => q.toLowerCase()))
+    const maxWords = req.platform === 'x' ? X_PHRASE_WORDS : MAX_PHRASE_WORDS
     const phrases = cleanStrings(Array.isArray(r.data.phrases) ? r.data.phrases : [], 20)
       .map((q) => q.replace(/^["']|["']$/g, '').trim())
-      .filter((q) => q && q.split(/\s+/).length <= MAX_PHRASE_WORDS && !had.has(q.toLowerCase()))
+      .filter((q) => q && q.split(/\s+/).length <= maxWords && !had.has(q.toLowerCase()))
     const fresh = [...new Map(phrases.map((q) => [q.toLowerCase(), q])).values()].slice(0, MAX_SEARCH_PHRASES)
     if (!fresh.length) return { ok: false, error: 'The AI did not suggest any new phrases. Try again.' }
     return { ok: true, value: fresh }

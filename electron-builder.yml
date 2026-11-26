@@ -28,6 +28,10 @@ mac:
   files:
     - "!node_modules/better-sqlite3/prebuilds/{win32,linux,linuxmusl}-*.node"
   category: public.app-category.productivity
+  # Never set CFBundleName here (mac.extendInfo): the installed app finds its
+  # helper apps by that name ("<CFBundleName> Helper.app"), and a different one
+  # stops it at launch ("Unable to find helper app", 23 Nov 2026). The menu bar
+  # shows productName.
   # e.g. Growth Engine-0.1.0-mac-arm64.dmg, …-mac-x64.dmg
   artifactName: "${productName}-${version}-mac-${arch}.${ext}"
   # One installer per chip: arm64 (Apple Silicon, M1 and later) and x64 (Intel).

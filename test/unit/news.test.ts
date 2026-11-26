@@ -7,8 +7,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { closeDatabase, db, initDatabase } from '../../src/main/db'
 import { getNewsTopics, insertNews, knownStoryKeys, listNews, saveRanking, setNewsStatus, setNewsTopics, unrankedNews } from '../../src/main/db/repos/news'
-import { draftPostPrompt, newsRankPrompt, newsTopicsPrompt } from '../../src/main/services/ai/prompts'
-import { cleanTopics, englishHeadline, newsSearchUrl, parseNewsFeed, storyKey } from '../../src/main/services/news-text'
+import { NEWS_TOPICS_SYSTEM, draftPostPrompt, newsRankPrompt, newsTopicsPrompt } from '../../src/main/services/ai/prompts'
+import { cleanTopics, englishHeadline, newsSearchUrl, parseNewsFeed, storyKey, withoutNewsLinks } from '../../src/main/services/news-text'
 
 const item = (title: string, outlet: string, date: string, related = 0) => `<item>
   <title>${title} - ${outlet}</title>
@@ -29,8 +29,21 @@ describe('Google News', () => {
     const url = new URL(newsSearchUrl('customer support AI', ['hiring', 'job opening', 'with "quotes"']))
     expect(url.origin + url.pathname).toBe('https://news.google.com/rss/search')
     expect(url.searchParams.get('q')).toBe('"customer support AI" -hiring -"job opening" when:7d')
-    expect([url.searchParams.get('hl'), url.searchParams.get('gl'), url.searchParams.get('ceid')]).toEqual(['en', 'US', 'US:en'])
+    expect([url.searchParams.get('hl'), url.searchParams.get('gl'), url.searchParams.get('ceid')]).toEqual(['en-US', 'US', 'US:en'])
     expect(newsSearchUrl('x', [], 'http://127.0.0.1:9/')).toMatch(/^http:\/\/127\.0\.0\.1:9\/rss\/search\?/)
+  })
+  it('the second try for a topic: its words anywhere, not as a phrase', () => {
+    expect(new URL(newsSearchUrl('named entity recognition', ['hiring'], undefined, false)).searchParams.get('q')).toBe('named entity recognition -hiring when:7d')
+  })
+  it('topic suggestions ask for headline words, not technical terms', () => {
+    expect(NEWS_TOPICS_SYSTEM).toMatch(/the way news headlines say it/)
+    expect(NEWS_TOPICS_SYSTEM).toMatch(/never technical method or engineering terms/)
+  })
+  it('Suggest again: the prompt names the current topics and asks for new ones; repeats are dropped', () => {
+    const p = { name: 'P', description: '', context: '' }
+    expect(newsTopicsPrompt(p)).not.toMatch(/already follows/)
+    expect(newsTopicsPrompt(p, ['data privacy', 'PII detection software'])).toMatch(/already follows these topics and wants different ones: "data privacy", "PII detection software"\. Suggest 5 new topics/)
+    expect(cleanTopics(['Data Privacy', 'AI regulation', 'healthcare AI'], ['data privacy'])).toEqual(['AI regulation', 'healthcare AI'])
   })
 
   it('reads the feed: headline without the outlet, outlet, link, date, and the outlets covering it', () => {
@@ -68,13 +81,14 @@ describe('news prompts', () => {
     const p = newsRankPrompt(project, [{ id: '1', title: 'Support <b>teams</b> & AI', outlet: 'Wired "Mag"', coverage: 3 }])
     expect(p).toContain(`<headline id="1" outlet="Wired 'Mag'" outlets_covering="3">Support ‹b›teams‹/b› & AI</headline>`)
   })
-  it('a post from news: headline, outlet and date, the angle, the link once, no copying or invented details, the news to check', () => {
+  it('a post from news: headline, outlet and date, the angle, no link, no copying or invented details, the news to check', () => {
     const p = draftPostPrompt({ platform: 'linkedin', brief: 'b', promotion: 'auto', length: 'medium', news: { title: 'Support AI raises $20M', outlet: 'TechCrunch', publishedAt: Date.UTC(2026, 10, 10), link: 'https://news.google.com/a', why: 'It matters.', angle: 'Small teams first.' } })
     expect(p).toContain('<news outlet="TechCrunch" date="2026-11-10">')
     expect(p).toContain('<angle>Small teams first.</angle>')
     expect(p).toMatch(/you know only the headline, not the article/)
     expect(p).toMatch(/never quote or copy it, and never add details, numbers or quotes the headline does not give/)
-    expect(p.match(/Include this link once/g)).toHaveLength(1)
+    expect(p).toContain('Do not put any link or URL in the post.')
+    expect(p).not.toContain('news.google.com')
     expect(p).toMatch(/List the news itself .* in claimsToCheck/)
     expect(draftPostPrompt({ platform: 'x', brief: 'b', promotion: 'auto', length: 'short', link: 'https://a.b' })).not.toContain('<news')
   })
@@ -103,5 +117,12 @@ describe('stored news', () => {
     setNewsStatus(db(), id('c'), 'dismissed')
     expect(listNews(db(), 'p1', 0).map((i) => i.title)).toEqual(['a', 'b'])
     expect(listNews(db(), 'p1', now - 1500).map((i) => i.title)).toEqual(['a'])           // only the last days asked for
+  })
+})
+
+describe('post from news: no Google News link', () => {
+  it('a stray Google News link is taken out; other text and lines stay', () => {
+    expect(withoutNewsLinks('Big news today.\n\nRead more: https://news.google.com/rss/articles/CBMiAbc?oc=5\nOur take.')).toBe('Big news today.\n\nRead more:\nOur take.')
+    expect(withoutNewsLinks('See https://example.com/a')).toBe('See https://example.com/a')
   })
 })

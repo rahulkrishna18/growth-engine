@@ -62,8 +62,8 @@ try {
   await win.uncheck('[data-setup-form] [data-remember]')
   await win.fill('[data-setup-form] [data-name]', 'Ada Admin')
   await win.fill('[data-setup-form] [data-email]', 'ada@example.com')
-  await win.fill('[data-setup-form] [data-password]', 'admin pass 123')
-  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123')
+  await win.fill('[data-setup-form] [data-password]', 'admin pass 123!')
+  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123!')
   await win.click('[data-setup-form] [data-submit]')
   await win.waitForSelector('[data-user-name]', { timeout: 15000 })
 
@@ -107,12 +107,11 @@ try {
   record('S5', 'Product pages are read; login, privacy, blog posts, other sites and images are not',
     ['/', '/features', '/pricing', '/about'].every((p) => read.has(p)) && !['/login', '/privacy', '/blog/hiring-update', '/logo.png'].some((p) => read.has(p)), [...read])
   record('S6', 'A page rendered by JavaScript is read as rendered', /Features \(rendered\)/.test(contextNote), contextNote)
-  record('S7', 'The editor is filled in: name from the site, context, brand rules, keyword groups, exclusions, at most 5 phrases per platform',
-    form.name === 'Acme Helpdesk' && /small support teams/.test(form.context) && /Never invent/.test(form.brandRules) && form['group-1'] === 'helpdesk, help desk, support desk' && form['group-2'] === 'backlog, slow replies, response time' && !('group-3' in form)
-    && form.exclude === 'hiring\ninternship' && [1, 2, 3, 4, 5].map((i) => form[`queries-reddit-${i}`]).join(' / ') === 'helpdesk for a small team / support backlog / shared inbox for support / helpdesk recommendation / support tickets piling up' && !('queries-reddit-6' in form) && form['enabled-reddit'] === true && form.autoGenerate === false, form)
+  record('S7', 'The editor is filled in: name from the site, context, brand rules, at most 5 phrases per platform; keyword boxes hidden',
+    form.name === 'Acme Helpdesk' && /small support teams/.test(form.context) && /Never invent/.test(form.brandRules) && !('group-1' in form) && !('exclude' in form) && [1, 2, 3, 4, 5].map((i) => form[`queries-reddit-${i}`]).join(' / ') === 'helpdesk for a small team / support backlog / shared inbox for support / helpdesk recommendation / support tickets piling up' && !('queries-reddit-6' in form) && form['enabled-reddit'] === true && !('autoGenerate' in form) && !('webSearch' in form), form)
   const summary = await win.textContent('[data-setup-summary]')
   record('S8', 'Review step: where it came from, pages read, what the site did not say, a note per section',
-    /127\.0\.0\.1/.test(summary) && /4 pages read/.test(summary) && /no pricing found/.test(summary) && (await win.locator('[data-ai-note]').count()) === 4, summary)
+    /127\.0\.0\.1/.test(summary) && /4 pages read/.test(summary) && /no pricing found/.test(summary) && (await win.locator('[data-ai-note]').count()) === 3, summary)
   const nothingSaved = (await win.evaluate(() => window.jsd.projects.list())).length === 0
   record('S9', 'Nothing is saved before the person creates the project', nothingSaved)
 
@@ -207,8 +206,8 @@ try {
   const names = (await win.evaluate(() => window.jsd.projects.list())).map((p) => p.name)
   record('S12', 'Manual setup still works as before', names.includes('By hand'), names)
   const byHand = (await win.evaluate(() => window.jsd.projects.list())).find((p) => p.name === 'By hand')
-  record('S13', 'Editor: two keyword boxes, five phrase boxes with a count, posts per phrase capped at 20',
-    boxes.groups === 2 && boxes.phrases === 5 && oneCount === '1 of 5' && shownLimit === '20' && byHand?.platforms.reddit.filters.limit === 20, { boxes, oneCount, shownLimit, limit: byHand?.platforms.reddit.filters.limit })
+  record('S13', 'Editor: no keyword boxes, five phrase boxes with a count, posts per phrase capped at 20',
+    boxes.groups === 0 && boxes.phrases === 5 && oneCount === '1 of 5' && shownLimit === '20' && byHand?.platforms.reddit.filters.limit === 20, { boxes, oneCount, shownLimit, limit: byHand?.platforms.reddit.filters.limit })
   const periods = (await win.evaluate(() => window.jsd.projects.list())).map((p) => ({ name: p.name, linkedin: p.platforms.linkedin.filters.datePosted, reddit: p.platforms.reddit.filters.time, x: p.platforms.x.filters.time }))
   record('S21', 'New projects search the last 7 days on every platform (by hand and from AI setup)',
     periods.length === 2 && periods.every((p) => p.linkedin === 'past-week' && p.reddit === 'week' && p.x === 'week'), periods)
@@ -236,6 +235,9 @@ try {
   await win.click('[data-reshuffle-undo]')
   const undone = await redditNow()
   record('S23', '"Put the old ones back" restores the phrases from before the reshuffle', JSON.stringify(undone) === JSON.stringify(before), undone)
+  const xFresh = await win.evaluate(() => window.jsd.ai.suggestPhrases({ platform: 'x', name: 'Acme Helpdesk', description: 'A helpdesk for small teams.', context: '', current: [] }))
+  record('S26', 'Reshuffle for X keeps only phrases of 1 to 3 words (X needs every word in the post)',
+    xFresh.ok && xFresh.value.length >= 2 && xFresh.value.every((q) => q.split(/\s+/).length <= 3), xFresh)
   await win.fill('[data-field="description"]', '')
   await win.fill('[data-field="context"]', '')
   const off = await win.locator('[data-reshuffle]').isDisabled()

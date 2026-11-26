@@ -250,11 +250,15 @@ export interface LeftOut { total: number; byBox: number[]; excluded: number; oth
 export interface DiscoveryRun { platforms: DiscoveryResult[]; web?: WebFindResult }
 export interface WebFindResult { ok: boolean; found: number; added: number; searches: number; queries?: { query: string; results: number }[]; error?: string; code?: string }
 export interface MatchRun { scored: number; left: number; calls: number }
+// An X phrase with no posts: X's "No results" page, an error or sign-in page,
+// or nothing at all (X may be limiting searches).
+export interface EmptyPhrase { phrase: string; shown: 'no_results' | 'error' | 'signed_out' | 'nothing' }
 export interface DiscoveryResult {
   platform: Platform
   ok: boolean
   searched?: number      // posts the platform search returned (each counted once)
   leftOut?: LeftOut      // of those, not kept: missing a word from box 1, box 2… or a leave-out word
+  emptyPhrases?: EmptyPhrase[] // X: phrases that found no posts, and what X showed
   found: number
   added: number
   updated: number
@@ -267,7 +271,9 @@ export interface DiscoveryResult {
 export type PromotionType = 'promotional' | 'subtle_promotion' | 'non_promotional'
 export type PromotionRequest = 'auto' | 'none' | 'subtle' | 'promotional'
 export type Angle = 'answer' | 'experience' | 'practical_tip' | 'counterpoint' | 'question'
-export const ANGLES: Angle[] = ['answer', 'experience', 'practical_tip', 'counterpoint', 'question']
+// The angles offered and picked (Rahul, 20 Nov 2026: no Own experience or Counterpoint);
+// the other two stay in the type so older versions still show their label.
+export const ANGLES: Angle[] = ['answer', 'practical_tip', 'question']
 export const ANGLE_LABEL: Record<Angle, string> = { answer: 'Direct answer', experience: 'Own experience', practical_tip: 'Practical tip', counterpoint: 'Counterpoint', question: 'A real question' }
 export type FitStrength = 'strong' | 'moderate' | 'weak'
 export interface ReplySuggestion {
@@ -482,9 +488,10 @@ export interface AnalyticsCheckPlatform {
   left: number         // not checked: today's limit reached
 }
 export interface AnalyticsCheckState {
-  day: string                          // YYYY-MM-DD, local
+  day: string                          // which check: YYYY-MM-DD (one day) or week:/month:YYYY-MM-DD (last 7 or 30 days to that day)
   from: number
   to: number
+  platform: Platform | null            // one platform's Check; null for Check all
   running: boolean
   startedAt: number
   finishedAt: number | null
@@ -566,4 +573,5 @@ export interface NewsRefreshResult extends NewsState {
   ranked: number
   reused: boolean                // fetched less than 30 minutes ago: nothing new was fetched
   failedTopics: string[]         // topics Google News could not answer for
+  emptyTopics: string[]          // topics with no news this week, even searched word by word
 }

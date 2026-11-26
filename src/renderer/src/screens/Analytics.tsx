@@ -1,8 +1,8 @@
 // Analytics: engagement on our own published posts and comments, read on this
-// computer from the connected accounts. One date at a time (the date they were
-// published, today by default). Choosing a date only shows the numbers already
-// read; nothing is read until the person clicks Check (that day's posts and
-// comments) or Refresh now (one item). N/A means the platform does not give
+// computer from the connected accounts, for one day (today by default) or the
+// last 7 or 30 days. Choosing a period only shows the numbers already read; nothing
+// is read until the person clicks Check all (everything published then), a
+// platform's Check (that platform only) or Refresh now (one item). N/A means the platform does not give
 // that number (never shown as 0).
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, ExternalLink, LoaderCircle, RefreshCw } from 'lucide-react'
@@ -46,9 +46,11 @@ export function Analytics({ visible }: { visible: boolean }) {
   const { projects } = useStore()
   const today = dayOf(Date.now())
   const [day, setDay] = useState(today)
-  // One day (checked with Check) or the last 7 days up to today (the numbers last read).
-  const [period, setPeriod] = useState<'day' | 'week'>('day')
-  const week = period === 'week'
+  // One day, or the last 7 or 30 days up to today (Last 30 days: Check also
+  // refreshes the older posts and comments, Rahul 20 Nov).
+  const [period, setPeriod] = useState<'day' | 'week' | 'month'>('day')
+  const week = period !== 'day'
+  const span = period === 'month' ? 30 : 7
   const [check, setCheck] = useState<AnalyticsCheckState | null>(null)
   const [estimate, setEstimate] = useState<AnalyticsDayEstimate | null>(null)
   const [kinds, setKinds] = useState<Kinds>('all')
@@ -57,52 +59,62 @@ export function Analytics({ visible }: { visible: boolean }) {
   const [data, setData] = useState<AnalyticsData | null>(null)
   const [error, setError] = useState('')
   const [open, setOpen] = useState<string | null>(null)
+  // The list of posts and comments, a page at a time (back to page 1 when the filters change).
+  const [page, setPage] = useState(1)
+  const [pageSize, setPageSize] = useState(20)
 
   const query = useMemo((): AnalyticsQuery => {
-    const from = week ? dayStart(shiftDay(today, -6)) : dayStart(day)
+    const from = week ? dayStart(shiftDay(today, -(span - 1))) : dayStart(day)
     return {
       from, to: week ? startOfDay(dayStart(today), 1) : startOfDay(from, 1), projectId: projectId || undefined, platforms,
       kinds: kinds === 'all' ? undefined : [kinds],
     }
-  }, [week, today, day, projectId, platforms, kinds])
-  const than = week ? 'the 7 days before' : 'the day before'
-  const when = week ? 'in the last 7 days' : `on ${longDate(day)}`
+  }, [week, span, today, day, projectId, platforms, kinds])
+  const than = week ? `the ${span} days before` : 'the day before'
+  const when = week ? `in the last ${span} days` : `on ${longDate(day)}`
   const load = useCallback(async () => {
     const r = await window.jsd.analytics.get(query)
     if (r.ok) { setData(r.value); setError('') } else setError(r.error)
   }, [query])
   useEffect(() => { if (visible) void load() }, [visible, load])
+  // Which check this screen shows: the day, or the last 7 or 30 days up to today.
+  const checkKey = week ? `${period}:${today}` : day
+  const range = useMemo(() => (week ? { from: dayStart(shiftDay(today, -(span - 1))), to: startOfDay(dayStart(today), 1) } : { from: dayStart(day), to: startOfDay(dayStart(day), 1) }), [week, span, today, day])
   const loadEstimate = useCallback(async () => {
-    const from = dayStart(day)
-    const r = await window.jsd.analytics.estimateDay({ from, to: startOfDay(from, 1) })
+    const r = await window.jsd.analytics.estimateDay(range)
     if (r.ok) setEstimate(r.value)
-  }, [day])
+  }, [range])
   useEffect(() => { if (visible) void loadEstimate() }, [visible, loadEstimate])
   useEffect(() => (visible ? window.jsd.on('analytics', () => { void load(); void loadEstimate() }) : undefined), [visible, load, loadEstimate])
   // Only when the person clicks Check: every post and comment published that
-  // day (whatever the other filters), read again even if read recently.
-  const runCheck = useCallback(async () => {
-    const from = dayStart(day)
-    const r = await window.jsd.analytics.checkDay({ day, from, to: startOfDay(from, 1), force: true })
+  // day or in the last 7 days (whatever the other filters), read again even if
+  // read recently; a platform's Check: only that platform.
+  const runCheck = useCallback(async (platform?: Platform) => {
+    const r = await window.jsd.analytics.checkDay({ day: checkKey, ...range, force: true, platforms: platform ? [platform] : undefined })
     if (r.ok) setCheck(r.value); else setError(r.error)
-  }, [day])
-  // A check of this day may still be running (started before switching away).
+  }, [checkKey, range])
+  // A check of this period may still be running (started before switching away).
   useEffect(() => {
     setCheck(null)
-    if (visible) window.jsd.analytics.checkState().then((state) => { if (state && state.day === day) setCheck(state) }).catch(() => {})
-  }, [visible, day])
-  useEffect(() => (visible ? window.jsd.on('analyticsCheck', (state) => { if (state && state.day === day) { setCheck({ ...state }); if (!state.running) void loadEstimate() } }) : undefined), [visible, day, loadEstimate])
+    if (visible) window.jsd.analytics.checkState().then((state) => { if (state && state.day === checkKey) setCheck(state) }).catch(() => {})
+  }, [visible, checkKey])
+  useEffect(() => (visible ? window.jsd.on('analyticsCheck', (state) => { if (state && state.day === checkKey) { setCheck({ ...state }); if (!state.running) void loadEstimate() } }) : undefined), [visible, checkKey, loadEstimate])
+
+  useEffect(() => { setPage(1) }, [query, pageSize])
+  const pages = Math.max(1, Math.ceil((data?.items.length || 0) / pageSize))
+  const shownPage = Math.min(page, pages)
+  const pageItems = (data?.items || []).slice((shownPage - 1) * pageSize, shownPage * pageSize)
   const togglePlatform = (p: Platform): void => setPlatforms((list) => (list.includes(p) ? list.filter((x) => x !== p) : [...list, p]))
 
 
   return (
     <div>
-      <PageHeader title="Analytics" subtitle="Engagement on the posts and comments you published on one day or in the last 7 days, read from your connected accounts on this computer. N/A means the platform does not show that number." />
+      <PageHeader title="Analytics" subtitle="Engagement on the posts and comments you published on one day or in the last 7 or 30 days, read from your connected accounts on this computer. N/A means the platform does not show that number." />
 
       <Card className="mb-5">
         <div className="flex flex-wrap items-end gap-3">
           <div><span className="mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-400">Published</span>
-            <Segmented value={period} onChange={setPeriod} options={[{ value: 'day', label: 'One day' }, { value: 'week', label: 'Last 7 days' }]} />
+            <Segmented value={period} onChange={setPeriod} options={[{ value: 'day', label: 'One day' }, { value: 'week', label: 'Last 7 days' }, { value: 'month', label: 'Last 30 days' }]} />
           </div>
           {!week && <div><span className="mb-1.5 block text-[12px] font-medium text-zinc-600 dark:text-zinc-400">Published on</span>
             <div className="flex items-center gap-1">
@@ -133,14 +145,12 @@ export function Analytics({ visible }: { visible: boolean }) {
         </div>
       </Card>
 
-      {week
-        ? <div className="mb-5" data-analytics-week-note><Notice tone="neutral">Showing the numbers last read for everything published in the last 7 days. Check reads one day at a time: choose “One day” and a day to read its numbers again.</Notice></div>
-        : <CheckStatus check={check} estimate={estimate} day={day} onCheck={() => { void runCheck() }} />}
+      <CheckStatus check={check} estimate={estimate} checkKey={checkKey} when={when} onCheck={(p) => { void runCheck(p) }} />
       {error && <div className="mb-4"><Notice tone="bad">{error}</Notice></div>}
       {data && (
         <>
           <div className="mb-5 grid grid-cols-2 gap-3 md:grid-cols-5" data-analytics-tiles>
-            <Tile label="Tracked" value={data.totals.tracked} sub={`${data.totals.items} published${data.untrackable ? ` · ${data.untrackable} untrackable` : ''}`} hint={`Posts and comments published ${week ? 'in these 7 days' : 'on this day'} whose numbers have been read at least once`} />
+            <Tile label="Tracked" value={data.totals.tracked} sub={`${data.totals.items} published${data.untrackable ? ` · ${data.untrackable} untrackable` : ''}`} hint={`Posts and comments published ${week ? `in these ${span} days` : 'on this day'} whose numbers have been read at least once`} />
             {METRICS.map((k) => <Tile key={k} label={COLUMN[k].label} value={fmt(data.totals[k])} sub={change(data.totals[k], data.previous[k], than)} hint={COLUMN[k].hint} />)}
           </div>
 
@@ -166,12 +176,26 @@ export function Analytics({ visible }: { visible: boolean }) {
                   </tr>
                 </thead>
                 <tbody>
-                  {data.items.map((i) => (
+                  {pageItems.map((i) => (
                     <ItemRows key={i.id} item={i} open={open === i.id} onToggle={() => setOpen(open === i.id ? null : i.id)} />
                   ))}
                 </tbody>
               </table>
-            ) : <div className="px-5 pb-6 pt-2 text-[12.5px] text-zinc-500">Nothing published {when}. Comments you post from Discovery and posts you publish from Compose appear here, on the day they were published.</div>}
+            ) : null}
+            {data.items.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-3 text-[12.5px] text-zinc-500" data-analytics-pagination>
+                <span data-analytics-page-info>{(shownPage - 1) * pageSize + 1}–{Math.min(shownPage * pageSize, data.items.length)} of {data.items.length}</span>
+                <div className="flex items-center gap-2">
+                  <Select value={pageSize} onChange={(e) => setPageSize(Number(e.target.value))} className="w-28" data-analytics-page-size>
+                    {[10, 20, 50].map((n) => <option key={n} value={n}>{n} per page</option>)}
+                  </Select>
+                  <Button variant="secondary" icon={<ChevronLeft className="size-4" />} disabled={shownPage <= 1} onClick={() => { setPage(shownPage - 1); setOpen(null) }} data-analytics-prev-page>Previous</Button>
+                  <Badge tone="neutral" icon={false}>Page {shownPage} of {pages}</Badge>
+                  <Button variant="secondary" disabled={shownPage >= pages} onClick={() => { setPage(shownPage + 1); setOpen(null) }} data-analytics-next-page>Next <ChevronRight className="size-4" /></Button>
+                </div>
+              </div>
+            )}
+            {data.items.length ? null : <div className="px-5 pb-6 pt-2 text-[12.5px] text-zinc-500">Nothing published {when}. Comments you post from Discovery and posts you publish from Compose appear here, on the day they were published.</div>}
           </Card>
 
         </>
@@ -196,8 +220,9 @@ const plural = (n: number, one: string, many: string): string => `${n} ${n === 1
 
 // The day's Check, per platform: before it, what it needs and what is left
 // today; during and after it, its progress and what is left.
-function CheckStatus({ check, estimate, day, onCheck }: { check: AnalyticsCheckState | null; estimate: AnalyticsDayEstimate | null; day: string; onCheck(): void }) {
-  const ran = !!check && check.day === day
+function CheckStatus({ check, estimate, checkKey, when, onCheck }: { check: AnalyticsCheckState | null; estimate: AnalyticsDayEstimate | null; checkKey: string; when: string; onCheck(platform?: Platform): void }) {
+  const ran = !!check && check.day === checkKey
+  const only = ran && check.platform ? ` (${PLATFORM_LABEL[check.platform]} only)` : ''
   const title = !ran ? 'Not checked yet'
     : check.running ? 'Checking'
       : PLATFORMS.every((p) => check.platforms[p].status === 'nothing') ? 'Nothing to check'
@@ -208,8 +233,8 @@ function CheckStatus({ check, estimate, day, onCheck }: { check: AnalyticsCheckS
         <span className="inline-flex items-center gap-1.5 font-medium">
           {ran && check.running ? <LoaderCircle className="size-4 animate-spin text-indigo-500" /> : <RefreshCw className="size-4 text-zinc-400" />}{title}
         </span>
-        <span className="text-zinc-500">{ran ? `Posts and comments published on ${longDate(day)}.` : <>Showing the numbers last read. <b className="font-medium text-zinc-700 dark:text-zinc-300">Check</b> reads the posts and comments published on {longDate(day)}.</>}</span>
-        <Button variant={ran ? 'secondary' : 'primary'} className="ml-auto" disabled={ran && check.running} onClick={onCheck} icon={<RefreshCw className="size-4" />} data-analytics-check-run>{ran ? 'Check again' : 'Check'}</Button>
+        <span className="text-zinc-500">{ran ? `Posts and comments published ${when}${only}.` : <>Showing the numbers last read. <b className="font-medium text-zinc-700 dark:text-zinc-300">Check all</b> reads all the posts and comments published {when}; <b className="font-medium text-zinc-700 dark:text-zinc-300">Check</b> on a platform reads only that platform.</>}</span>
+        <Button variant={ran ? 'secondary' : 'primary'} className="ml-auto" disabled={ran && check.running} onClick={() => onCheck()} icon={<RefreshCw className="size-4" />} data-analytics-check-run>{ran && !check.platform ? 'Check all again' : 'Check all'}</Button>
       </div>
       <div className="mt-2.5 grid gap-1.5" data-analytics-budget>
         {PLATFORMS.map((p) => {
@@ -219,8 +244,8 @@ function CheckStatus({ check, estimate, day, onCheck }: { check: AnalyticsCheckS
           const short = !ran && e && e.items > 0 && e.cost > (left ?? 0)
           const spent = e && left === 0
           const what = s
-            ? (s.status === 'nothing' ? 'nothing published on this day' : CHECK_TEXT[s.status](s))
-            : e ? (e.items ? `${plural(e.items, 'post or comment', 'posts and comments')} to check · uses ${e.cost} ${unit(p, e.cost)}` : 'nothing published on this day') : ''
+            ? (s.status === 'nothing' ? (check?.platform && check.platform !== p ? '' : `nothing published ${when}`) : CHECK_TEXT[s.status](s))
+            : e ? (e.items ? `${plural(e.items, 'post or comment', 'posts and comments')} to check` : `nothing published ${when}`) : ''
           return (
             <div key={p} className="flex flex-wrap items-center gap-x-2 gap-y-0.5" data-analytics-check-platform={p} data-status={s ? s.status : 'idle'}>
               <PlatformMark platform={p} size="sm" />
@@ -232,6 +257,8 @@ function CheckStatus({ check, estimate, day, onCheck }: { check: AnalyticsCheckS
                     : `${left} of ${e.limit} ${unit(p, e.limit)} left today${short ? ` · ${e.cost - (left ?? 0)} will wait until tomorrow` : ''}`}
                 </span>
               )}
+              <Button variant="secondary" className={cx('h-7 px-2.5 text-[12px]', !e && 'ml-auto')} disabled={(ran && check.running) || !e?.items} onClick={() => onCheck(p)}
+                title={e?.items ? `Check only the ${PLATFORM_LABEL[p]} posts and comments published ${when}` : `Nothing published ${when} on ${PLATFORM_LABEL[p]}`} icon={<RefreshCw className="size-3.5" />} data-analytics-check-one={p}>Check</Button>
             </div>
           )
         })}
@@ -313,7 +340,7 @@ function ItemDetail({ item }: { item: EngagementItem }) {
         {item.url && <Button variant="secondary" icon={<ExternalLink className="size-4" />} onClick={() => window.jsd.system.openExternal(item.url)}>Open</Button>}
         {item.state === 'active' && !item.needsLink && <Button variant="secondary" icon={<RefreshCw className="size-4" />} busy={busy} onClick={refresh} data-analytics-refresh>Refresh now</Button>}
         <span className="text-zinc-500">
-          {item.state === 'active' ? `${item.checks} ${item.checks === 1 ? 'check' : 'checks'}${item.nextCheckAt ? ` · next ${new Date(item.nextCheckAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : ''}` : item.note || STATE[item.state].text}
+          {item.state === 'active' ? `${item.checks} ${item.checks === 1 ? 'check' : 'checks'}` : item.note || STATE[item.state].text}
         </span>
         {message && <span className={message.tone === 'ok' ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>{message.text}</span>}
         {item.state === 'active' && item.note && <span className="text-amber-600 dark:text-amber-400">Last check: {item.note}</span>}

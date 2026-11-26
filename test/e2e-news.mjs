@@ -63,8 +63,8 @@ try {
   await win.uncheck('[data-setup-form] [data-remember]')
   await win.fill('[data-setup-form] [data-name]', 'Ada Admin')
   await win.fill('[data-setup-form] [data-email]', 'ada@example.com')
-  await win.fill('[data-setup-form] [data-password]', 'admin pass 123')
-  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123')
+  await win.fill('[data-setup-form] [data-password]', 'admin pass 123!')
+  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123!')
   await win.click('[data-setup-form] [data-submit]')
   await win.waitForSelector('[data-nav="news"]', { timeout: 15000 })
   const project = await win.evaluate(() => window.jsd.projects.create({
@@ -100,8 +100,11 @@ try {
   const titles = await win.$$eval('[data-news-list] [data-news-title]', (els) => els.map((e) => e.textContent.trim()))
   const listText = await win.textContent('[data-news-list]').catch(() => '')
   const stored = withDb((d) => d.prepare('SELECT title, coverage, relevance FROM news_items ORDER BY title').all())
-  record('W3', 'Refresh: each topic searched once for 7 days without leave-out words; a failing topic named; hiring and 20-day-old stories left out; the same story once, with its most outlets',
-    queries.length === 5 && queries.every((q) => / -hiring when:7d$/.test(q)) && /Google News did not answer for broken topic/.test(message)
+  const exactOnce = ['customer support AI', 'Zendesk', 'AI agents', 'SaaS startups'].every((t) => queries.filter((q) => q.startsWith(`"${t}"`)).length === 1)
+  record('W3', 'Refresh: topics searched one at a time for 7 days without leave-out words; a topic with nothing as a phrase searched again word by word and named as having no news; a failing topic tried twice and named; hiring and 20-day-old stories left out; the same story once, with its most outlets',
+    queries.length === 7 && queries.every((q) => / -hiring when:7d$/.test(q)) && exactOnce
+    && queries.includes('SaaS startups -hiring when:7d') && queries.filter((q) => q.startsWith('"broken topic"')).length === 2
+    && /Google News did not answer for broken topic/.test(message) && /No news this week for SaaS startups/.test(message)
     && !stored.some((s) => /hiring|market report/i.test(s.title)) && stored.filter((s) => s.title === SUPPORT).length === 1 && stored.find((s) => s.title === SUPPORT)?.coverage === 5,
     { queries, message, stored })
   record('W4', 'Ranked list: relevant stories first with why it matters and a post angle; the rest under "Less relevant"; one AI ranking request',
@@ -119,8 +122,8 @@ try {
   const from = await win.textContent('[data-compose-from-news]:visible').catch(() => '')
   const notes = await win.locator('[data-ai-draft-notes]:visible').textContent().catch(() => '')
   const draftedStatus = withDb((d) => d.prepare('SELECT status FROM news_items WHERE title = ?').get(SUPPORT).status)
-  record('W6', 'Draft a post (LinkedIn): Compose opens with the draft about the story, its link, "From the news", and the news listed to check',
-    !!composeText && composeText.includes(SUPPORT) && /https:\/\/news\.google\.com\/rss\/articles\//.test(composeText) && from.includes(SUPPORT) && /The news:/.test(notes) && draftedStatus === 'drafted',
+  record('W6', 'Draft a post (LinkedIn): Compose opens with the draft about the story (no Google News link), "From the news", and the news listed to check',
+    !!composeText && composeText.includes(SUPPORT) && !/news\.google\.com/.test(composeText) && from.includes(SUPPORT) && /The news:/.test(notes) && draftedStatus === 'drafted',
     { composeText: composeText?.slice(0, 120), from: from.slice(0, 80), notes: notes.slice(0, 80) })
   await win.click('[data-compose-copy-open="linkedin"]')
   const opened = await until(async () => { const u = await app.evaluate(() => globalThis.opened.at(-1)); return u === 'https://www.linkedin.com/feed/?shareActive=true' ? u : null }, 5000)
@@ -149,6 +152,16 @@ try {
   await win.evaluate((id) => window.jsd.news.setTopics(id, ['down']), other.value.id)
   const down = await win.evaluate((id) => window.jsd.news.refresh(id), other.value.id)
   record('W11', 'Google News unreachable: a clear message, nothing stored', !down.ok && /could not be reached/.test(down.error) && withDb((d) => d.prepare('SELECT COUNT(*) AS n FROM news_items WHERE project_id = ?').get(other.value.id).n) === 0, down.error)
+
+  // ---- Suggest again gives other topics, not the same five ----
+  const otherCurrent = await win.evaluate((id) => window.jsd.news.setTopics(id, ['customer support AI', 'Zendesk']), project.value.id)
+  await win.evaluate((id) => window.jsd.projects.setCurrent(id), project.value.id)
+  await win.click('[data-nav="inbox"]'); await win.click('[data-nav="news"]')
+  await win.waitForSelector('[data-news-topic="Zendesk"]', { timeout: 10000 })
+  await win.click('[data-news-suggest]')
+  const fresh = await until(async () => { const t = await win.$$eval('[data-news-topic]', (els) => els.map((e) => e.getAttribute('data-news-topic'))); return t.includes('Freshdesk') ? t : null }, 15000)
+  record('W12', 'Suggest again: the AI is told the current topics and five other topics replace them (a repeat is dropped)',
+    otherCurrent.ok && JSON.stringify(fresh) === JSON.stringify(['customer service trends', 'Freshdesk', 'small business software', 'contact center AI', 'CX automation']), fresh)
 } catch (e) {
   record('W0', 'Test run', false, String(e?.stack || e).slice(0, 800))
 } finally {

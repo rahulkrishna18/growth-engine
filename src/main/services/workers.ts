@@ -43,8 +43,9 @@ function startWorker(platform: Platform): UtilityProcess {
     // storageState() call writes nothing (electron-adapter.js); the session
     // lives in the platform's Electron partition.
     SOCIAL_SESSION_STATE: join(app.getPath('userData'), `session-unused-${platform}.json`),
-    // From source only: LinkedIn discovery in a visible window (installed apps: hidden).
-    JSD_SHOW_LINKEDIN_DISCOVERY: app.isPackaged ? '0' : '1',
+    // LinkedIn discovery stays hidden like all automation; a developer can still
+    // watch it by starting the app with JSD_SHOW_LINKEDIN_DISCOVERY=1.
+    JSD_SHOW_LINKEDIN_DISCOVERY: process.env.JSD_SHOW_LINKEDIN_DISCOVERY === '1' ? '1' : '0',
   }
   delete env.ELECTRON_RUN_AS_NODE
   const child = utilityProcess.fork(join(automationDir(), 'worker', 'index.js'), [], {

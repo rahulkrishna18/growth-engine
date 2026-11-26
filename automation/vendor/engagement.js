@@ -372,7 +372,15 @@ async function redditProfile(page, listing) {
   if (!read.items.length) console.log(`[reddit profile] ${listing}: nothing read (url ${read.url}, title "${read.title}", ${read.things} things)`);
   return read;
 }
-const removedText = (t) => t === '[removed]' || t === '[deleted]';
+// "[removed]", "[deleted]", "[ Removed by Reddit ]" and the like.
+const removedText = (t) => /^\[\s*(removed|deleted)(\s+by\s+\w+)?\s*\]$/i.test(String(t || '').trim());
+// Our profile lists our posts even after moderators removed them (only we see
+// them), so each post is opened once: its page says so to its author.
+function redditPostRemoved() {
+  const t = (document.body ? document.body.innerText : '').replace(/\s+/g, ' ');
+  const m = /(this post has been removed by the moderators of r\/\S+|removed by the moderators|removed by reddit|this post was deleted by the person who originally posted it|deleted by the author)/i.exec(t);
+  return m ? m[1] : '';
+}
 
 // ---- collectors (one platform per worker) ----
 // items: [{ key, kind: 'post'|'comment', externalId, pageUrl }]
@@ -450,6 +458,15 @@ async function collectReddit(page, items, limit) {
     const it = found.get(item.externalId);
     if (!it) { results.push({ key: item.key, missing: `not among your newest 100 ${item.kind === 'post' ? 'posts' : 'comments'} on your Reddit profile` }); continue; }
     if (removedText(it.text)) { results.push({ key: item.key, gone: true, missing: 'removed or deleted' }); continue; }
+    if (item.kind === 'post' && used < limit) {
+      used += 1;
+      try {
+        await page.goto(`https://www.reddit.com/comments/${item.externalId.replace(/^t3_/, '')}/`, { waitUntil: 'domcontentloaded', timeout: 45000 });
+        await page.waitForTimeout(1500);
+        const why = await page.evaluate(redditPostRemoved);
+        if (why) { results.push({ key: item.key, gone: true, missing: why.replace(/\.$/, '') }); continue; }
+      } catch { /* the numbers from the profile still count */ }
+    }
     results.push({
       key: item.key, source: 'profile_page',
       metrics: { likes: it.score, replies: item.kind === 'post' ? it.comments : null, shares: null, views: null, extra: {} },
@@ -727,7 +744,7 @@ function linkedInOwnActivity({ kind, profile }) {
 }
 
 module.exports = {
-  readOwnHistory, findOwnPosts, eitherWay, linkedInOwnActivity, xOwnArticles,
+  readOwnHistory, findOwnPosts, eitherWay, redditPostRemoved, removedText, linkedInOwnActivity, xOwnArticles,
   captureResponses, closeness, pickOurComment, xVisibleText, xTweetsFromPayload, xMetrics, ourXReplies, findXReply, xHandle, xPageTweets,
   linkedInPostMetrics, linkedInCommentMetrics, linkedInHidesComments, linkedInProfileId, findLinkedInComments, ourLinkedInComments, linkedInCommentUrl, isLinkedInPageData,
   redditGet, redditUser, ourRedditComments, findRedditComments, redditReplyCount, redditItemMetrics,

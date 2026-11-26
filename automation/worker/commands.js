@@ -7,9 +7,8 @@ const engagementCollectors = require('../vendor/engagement.js');
 
 const { fail, LABEL } = redditSession;
 const statePath = process.env.SOCIAL_SESSION_STATE;
-// LinkedIn discovery runs in a visible window only when the app runs from
-// source (npm run dev / start), so the search can be watched while developing.
-// Installed apps keep it hidden, as all other automation is.
+// LinkedIn discovery is hidden, as all other automation is. A developer can
+// watch it by starting the app with JSD_SHOW_LINKEDIN_DISCOVERY=1.
 const SHOW_LINKEDIN_DISCOVERY = process.env.JSD_SHOW_LINKEDIN_DISCOVERY === '1';
 
 module.exports = function commandsFor({ platform, electron }) {
@@ -94,6 +93,7 @@ module.exports = function commandsFor({ platform, electron }) {
       const started = Date.now();
       const eligibility = social.trackEligibility(product);
       let posts = [];
+      const empty = []; // X phrases with no posts, and what X showed
       if (platform === 'linkedin') {
         electron.setShowWindows(SHOW_LINKEDIN_DISCOVERY);
         try {
@@ -101,9 +101,11 @@ module.exports = function commandsFor({ platform, electron }) {
         } finally { electron.setShowWindows(false); }
       } else {
         for (const query of list) {
+          const report = {};
           const found = platform === 'reddit'
             ? await social.redditSearch(query, product, { sort: filters.sort || 'relevance', time: filters.time || 'week', limit })
-            : await social.xSearch(query, product, { order: filters.order || 'latest', time: filters.time || 'all', limit });
+            : await social.xSearch(query, product, { order: filters.order || 'latest', time: filters.time || 'all', limit, report });
+          if (platform === 'x' && report.shown) empty.push({ phrase: query, shown: report.shown });
           posts.push(...found);
         }
       }
@@ -111,7 +113,7 @@ module.exports = function commandsFor({ platform, electron }) {
       const tally = eligibility();
       const why = Object.entries(tally.reasons).map(([reason, n]) => `${n} ${reason}`).join('; ') || 'none';
       console.log(`[${platform} discovery] ${tally.found} found, ${tally.kept} kept, ${tally.found - tally.kept} left out (${why})`);
-      return { posts: [...unique.values()], ms: Date.now() - started, eligibility: tally };
+      return { posts: [...unique.values()], ms: Date.now() - started, eligibility: tally, ...(empty.length ? { empty } : {}) };
     },
 
     async comment({ platform: p, url, text }) {

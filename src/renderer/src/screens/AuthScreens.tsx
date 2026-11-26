@@ -1,10 +1,25 @@
-import { useState, type FormEvent, type ReactNode } from 'react'
-import { LogIn, ShieldCheck, UserPlus } from 'lucide-react'
+import { useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from 'react'
+import { Eye, EyeOff, LogIn, UserPlus } from 'lucide-react'
 import { Button, Field, Input, Notice } from '../components/ui'
 import { GrowthEngineLogo } from '../components/Brand'
+import { PasswordRules } from '../components/PasswordRules'
 import { ThemeCycleButton } from '../components/ThemeControl'
 import { useStore } from '../lib/store'
 import { thisComputer } from '../lib/platform'
+
+// A password box with an eye button to show what was typed (Rahul 23 Nov).
+function PasswordInput(p: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>) {
+  const [shown, setShown] = useState(false)
+  return (
+    <div className="relative">
+      <Input {...p} type={shown ? 'text' : 'password'} className={`pr-9 ${p.className || ''}`} />
+      <button type="button" onClick={() => setShown(!shown)} title={shown ? 'Hide password' : 'Show password'} aria-label={shown ? 'Hide password' : 'Show password'} aria-pressed={shown} data-show-password
+        className="absolute inset-y-0 right-0 flex w-9 items-center justify-center rounded-r-lg text-zinc-400 hover:text-zinc-700 dark:hover:text-zinc-200">
+        {shown ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+      </button>
+    </div>
+  )
+}
 
 function AuthFrame({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   return (
@@ -32,8 +47,8 @@ function Remember({ checked, onChange }: { checked: boolean; onChange(v: boolean
 
 type Tab = 'signin' | 'signup'
 
-// Sign in and Sign up, always both. On a Mac with no accounts yet it opens on
-// Sign up, and the first account becomes the administrator.
+// Sign in and Sign up, always both. On a computer with no accounts yet it
+// opens on Sign up. No roles are shown (T16).
 export function AuthScreen({ firstRun }: { firstRun: boolean }) {
   const [tab, setTab] = useState<Tab>(firstRun ? 'signup' : 'signin')
   const tabClass = (t: Tab): string => `flex-1 rounded-md px-3 py-1.5 text-[13px] font-medium transition-colors ${tab === t
@@ -72,18 +87,11 @@ function SignUpForm({ firstRun }: { firstRun: boolean }) {
     <form onSubmit={submit} className="grid gap-4" data-signup-form {...(firstRun ? { 'data-setup-form': '' } : {})}>
       <Field label="Your name"><Input value={name} onChange={(e) => setName(e.target.value)} autoFocus required data-name /></Field>
       <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required data-email /></Field>
-      <Field label="Password" hint="at least 8 characters"><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required data-password /></Field>
-      <Field label="Repeat password"><Input type="password" value={repeat} onChange={(e) => setRepeat(e.target.value)} required data-password-repeat /></Field>
+      <Field label="Password"><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} required data-password /><PasswordRules password={password} /></Field>
+      <Field label="Repeat password"><PasswordInput value={repeat} onChange={(e) => setRepeat(e.target.value)} required data-password-repeat /></Field>
       <Remember checked={remember} onChange={setRemember} />
       {error && <div data-signup-error><Notice tone="bad">{error}</Notice></div>}
-      <Button type="submit" busy={busy} icon={firstRun ? <ShieldCheck className="size-4" /> : <UserPlus className="size-4" />} data-submit>
-        {firstRun ? 'Create administrator account' : 'Create account'}
-      </Button>
-      <p className="text-[12px] text-zinc-500">
-        {firstRun
-          ? `You are the first person on ${thisComputer}, so you become the administrator. Searches, comments and posts made before this are assigned to you.`
-          : 'New accounts are members. An administrator can change roles in Users.'}
-      </p>
+      <Button type="submit" busy={busy} icon={<UserPlus className="size-4" />} data-submit>Create account</Button>
     </form>
   )
 }
@@ -111,12 +119,12 @@ function SignInForm({ firstRun, onSignUp }: { firstRun: boolean; onSignUp(): voi
         </Notice>
       )}
       <Field label="Email"><Input type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus required data-email /></Field>
-      <Field label="Password"><Input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required data-password /></Field>
+      <Field label="Password"><PasswordInput value={password} onChange={(e) => setPassword(e.target.value)} required data-password /></Field>
       <Remember checked={remember} onChange={setRemember} />
       {error && <div data-signin-error><Notice tone="bad">{error}</Notice></div>}
       <Button type="submit" busy={busy} icon={<LogIn className="size-4" />} data-submit>Sign in</Button>
       <p className="text-[12px] text-zinc-500">
-        Forgot your password? An administrator can set a new one in Users. No account yet?{' '}
+        No account yet?{' '}
         <button type="button" className="text-indigo-600 hover:underline dark:text-indigo-400" onClick={onSignUp}>Sign up</button>
       </p>
     </form>

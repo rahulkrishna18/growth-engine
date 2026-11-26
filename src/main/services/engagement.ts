@@ -23,7 +23,7 @@ import { log, logError } from './logger'
 
 export const analyticsEvents = new EventEmitter()
 const SETTINGS_KEY = 'analytics'
-export const DEFAULT_ANALYTICS: AnalyticsSettings = { linkedinPerDay: 30, xPerDay: 60, redditPerDay: 50 }
+export const DEFAULT_ANALYTICS: AnalyticsSettings = { linkedinPerDay: 50, xPerDay: 50, redditPerDay: 50 } // 50 each (Rahul 24 Nov; was LinkedIn 30, X 60)
 const DAY_MS = 86_400_000
 // Per job, so a background job never holds a platform for long.
 const PER_JOB: Record<Platform, number> = { linkedin: 4, x: 5, reddit: 20 }
@@ -68,6 +68,7 @@ function ready(platform: Platform): boolean {
 
 // A comment without an ID (posted by hand, or before IDs were saved): its ID
 // for a sure match (also when its text was edited on the site), otherwise untrackable.
+// Pages the worker may load to find one comment (a safety cap); it counts as one item.
 const FIND_COST = 3
 async function findOne(platform: Platform, need: DayPlan['find'][number], userId?: string): Promise<number> {
   const t = getTarget(db(), need.targetId)
@@ -76,27 +77,28 @@ async function findOne(platform: Platform, need: DayPlan['find'][number], userId
     kind: 'findComment', platform, background: true, label: `Find our comment · ${PLATFORM_LABEL[platform]}`,
     args: { postUrl: need.postUrl, text: need.text, after: need.after, before: need.before, exclude, limit: FIND_COST }, ...(userId ? { userId } : {}),
   })
-  if (!r.ok) return FIND_COST
+  if (!r.ok) return 1
   setCommentIdentity(db(), need.targetId, r.value.found === 1 ? { id: r.value.id, url: r.value.url, text: r.value.text } : { reason: r.value.reason })
   log(`[analytics] ${PLATFORM_LABEL[platform]} comment without an ID: ${r.value.found === 1 ? `found ${r.value.id} (${r.value.how || 'exact'})` : `untrackable (${r.value.reason})`}`)
   analyticsEvents.emit('changed')
-  return r.value.used ?? FIND_COST
+  return r.value.found === 1 ? 0 : 1   // one found is counted when its numbers are read
 }
 
 // Posts published by hand without a link (T14): one job per platform reads
 // our latest posts once and matches each by text. Returns what it used.
+// Pages the worker may load to find them (a safety cap); each counts as one item.
 const FIND_POSTS_COST: Record<Platform, number> = { linkedin: 3, x: 2, reddit: 0 }
 async function findPostsOf(platform: Platform, wants: DayPlan['findPosts'], userId?: string): Promise<number> {
   const r = await jobQueue().enqueue<{ results: { key: string; found: number; url?: string; how?: string; reason?: string }[]; used?: number; seen?: unknown }>({
     kind: 'findPosts', platform, background: true, label: `Find your posts · ${PLATFORM_LABEL[platform]} · ${wants.length}`,
     args: { wants: wants.map((w) => ({ key: w.targetId, text: w.text, after: w.after, before: w.before })), exclude: trackedPostIds(db(), platform), limit: FIND_POSTS_COST[platform] }, ...(userId ? { userId } : {}),
   })
-  if (!r.ok) { log(`[analytics] ${PLATFORM_LABEL[platform]} posts without a link: ${r.error}`, 'warn'); return FIND_POSTS_COST[platform] }
+  if (!r.ok) { log(`[analytics] ${PLATFORM_LABEL[platform]} posts without a link: ${r.error}`, 'warn'); return wants.length }
   for (const res of r.value.results || []) setPostIdentity(db(), res.key, res.found ? { url: res.url } : { reason: res.reason })
   const found = (r.value.results || []).filter((x) => x.found).length
   log(`[analytics] ${PLATFORM_LABEL[platform]} posts without a link: ${found} of ${wants.length} found; the page held ${JSON.stringify(r.value.seen || {})}`)
   analyticsEvents.emit('changed')
-  return r.value.used ?? FIND_POSTS_COST[platform]
+  return wants.length - found   // the ones found are counted when their numbers are read
 }
 
 // One job: reads the numbers of a batch and records them. Returns what it used.
@@ -112,7 +114,7 @@ async function collect(platform: Platform, batch: { targets: TargetRow[]; limit:
   for (const res of r.value.results || []) recordCheck(db(), res.key, res, at)
   log(`[analytics] ${PLATFORM_LABEL[platform]}: ${r.value.results.filter((x) => x.metrics).length} of ${items.length} read (${r.value.used} ${platform === 'reddit' ? 'requests' : 'pages'})`)
   analyticsEvents.emit('changed')
-  return { ok: true, value: { used: r.value.used ?? batch.limit } }
+  return { ok: true, value: { used: items.length } }   // one per post or comment
 }
 
 // "Refresh now" for one item (counts against the day's limit).
@@ -125,7 +127,7 @@ export async function refreshTarget(user: PublicUser, id: string): Promise<Resul
   const settings = analyticsSettings()
   const batch = pick(t.platform, [t], Number.MAX_SAFE_INTEGER)
   const left = perDay(settings, t.platform) - analyticsUsage(db(), t.platform, startOfDay(Date.now()))
-  if (batch.limit > left) return { ok: false, error: `Today's ${PLATFORM_LABEL[t.platform]} limit for analytics is used up. It opens again tomorrow.` }
+  if (left < 1) return { ok: false, error: `Today's ${PLATFORM_LABEL[t.platform]} limit for analytics is used up. It opens again tomorrow.` }
   markDueNow(db(), t.id)
   running.add(t.platform)
   try { const r = await collect(t.platform, batch, user.id); return r.ok ? { ok: true, value: undefined } : r } finally { running.delete(t.platform) }
@@ -134,7 +136,7 @@ export async function refreshTarget(user: PublicUser, id: string): Promise<Resul
 // What Check would use for one day, per platform, against today's limit.
 export function estimateDay(user: PublicUser, input: { from: number; to: number }, now = Date.now()): Result<AnalyticsDayEstimate> {
   const from = Number(input.from); const to = Number(input.to)
-  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 2 * DAY_MS) return { ok: false, error: 'Choose a day.' }
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > MAX_RANGE_MS) return { ok: false, error: 'Choose a day, or the last 7 or 30 days.' }
   try { syncTargets(db(), now) } catch { /* the estimate uses what is there */ }
   const plan = planDay(db(), { from, to, userId: user.role === 'admin' ? null : user.id, now, freshMs: 0 })
   const settings = analyticsSettings()
@@ -143,9 +145,9 @@ export function estimateDay(user: PublicUser, input: { from: number; to: number 
     ok: true,
     value: {
       platforms: Object.fromEntries(PLATFORMS.map((p) => {
-        const read = plan[p].read
-        const cost = (read.length ? pick(p, read, Number.MAX_SAFE_INTEGER).limit : 0) + plan[p].find.length * FIND_COST + (plan[p].findPosts.length ? FIND_POSTS_COST[p] : 0)
-        return [p, { items: read.length + plan[p].find.length + plan[p].findPosts.length, cost, used: analyticsUsage(db(), p, since), limit: perDay(settings, p) }]
+        // One per post or comment, however many pages it takes.
+        const items = plan[p].read.length + plan[p].find.length + plan[p].findPosts.length
+        return [p, { items, cost: items, used: analyticsUsage(db(), p, since), limit: perDay(settings, p) }]
       })) as AnalyticsDayEstimate['platforms'],
     },
   }
@@ -158,19 +160,25 @@ export function estimateDay(user: PublicUser, input: { from: number; to: number 
 // last FRESH_MS are skipped unless `force`. Opening another date supersedes
 // a running check: its current job finishes, then the new day's check runs.
 export const FRESH_MS = 30 * 60_000
+// One day, or the last 7 or 30 days (with a day of slack for clock changes).
+const MAX_RANGE_MS = 31 * DAY_MS
 let generation = 0
 let current: AnalyticsCheckState | null = null
 export const checkState = (): AnalyticsCheckState | null => current
 const changedCheck = (): void => { analyticsEvents.emit('check', current) }
 
-export function checkDay(user: PublicUser, input: { from: number; to: number; day: string; force?: boolean }, now = Date.now()): Result<AnalyticsCheckState> {
+export function checkDay(user: PublicUser, input: { from: number; to: number; day: string; force?: boolean; platforms?: Platform[] }, now = Date.now()): Result<AnalyticsCheckState> {
   const from = Number(input.from); const to = Number(input.to)
-  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > 2 * DAY_MS) return { ok: false, error: 'Choose a day.' }
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from || to - from > MAX_RANGE_MS) return { ok: false, error: 'Choose a day, or the last 7 or 30 days.' }
+  // One platform's Check, or all of them (Check all).
+  const only = Array.isArray(input.platforms) ? PLATFORMS.filter((p) => input.platforms!.includes(p)) : null
+  if (only && !only.length) return { ok: false, error: 'Choose a platform to check.' }
   try { syncTargets(db(), now) } catch (e) { logError(`[analytics] could not update the tracked list: ${(e as Error).message}`) }
   const plan = planDay(db(), { from, to, userId: user.role === 'admin' ? null : user.id, now, freshMs: input.force ? 0 : FRESH_MS })
+  if (only) for (const p of PLATFORMS) if (!only.includes(p)) plan[p] = { find: [], findPosts: [], read: [], fresh: 0 }
   const gen = ++generation
   const state: AnalyticsCheckState = {
-    day: String(input.day || ''), from, to, running: true, startedAt: now, finishedAt: null,
+    day: String(input.day || ''), from, to, platform: only && only.length === 1 ? only[0] : null, running: true, startedAt: now, finishedAt: null,
     platforms: Object.fromEntries(PLATFORMS.map((p) => { const n = plan[p].find.length + plan[p].findPosts.length + plan[p].read.length; return [p, { status: n ? 'waiting' : 'nothing', total: n, done: 0, fresh: plan[p].fresh, left: 0 }] })) as AnalyticsCheckState['platforms'],
   }
   current = state
@@ -197,7 +205,7 @@ async function checkPlatform(platform: Platform, plan: DayPlan, state: Analytics
     let remaining = [...plan.read]
     let notFound = 0
     if (plan.findPosts.length) {
-      if (left < FIND_POSTS_COST[platform]) notFound += plan.findPosts.length
+      if (left < plan.findPosts.length) notFound += plan.findPosts.length
       else {
         left -= await findPostsOf(platform, plan.findPosts, userId)
         p.done += plan.findPosts.length
@@ -211,7 +219,7 @@ async function checkPlatform(platform: Platform, plan: DayPlan, state: Analytics
     }
     for (const need of plan.find) {
       if (gen !== generation) return
-      if (left < FIND_COST) { notFound += 1; continue }
+      if (left < 1) { notFound += 1; continue }
       left -= await findOne(platform, need, userId)
       p.done += 1
       const t = getTarget(db(), need.targetId)
@@ -222,7 +230,7 @@ async function checkPlatform(platform: Platform, plan: DayPlan, state: Analytics
       const batch = pick(platform, remaining, Math.min(left, PER_JOB[platform]))
       if (!batch.targets.length) break
       const r = await collect(platform, batch, userId)
-      left -= r.ok ? r.value.used : batch.limit
+      left -= batch.targets.length
       const taken = new Set(batch.targets.map((t) => t.id))
       remaining = remaining.filter((t) => !taken.has(t.id))
       p.done += batch.targets.length

@@ -117,11 +117,13 @@ export function GroupBars({ groups, empty }: { groups: ReportGroup[]; empty: str
   )
 }
 
-function Detail({ label, children }: { label: string; children: ReactNode }) {
+// Long texts wrap (also long words and links) and scroll inside a box, so a
+// post's full text never widens the page.
+function Detail({ label, children, long }: { label: string; children: ReactNode; long?: boolean }) {
   return (
-    <div>
+    <div className="min-w-0">
       <div className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{label}</div>
-      <div className="selectable mt-0.5 whitespace-pre-wrap text-[12.5px] leading-relaxed text-zinc-700 dark:text-zinc-300">{children}</div>
+      <div className={cx('selectable mt-0.5 whitespace-pre-wrap text-[12.5px] leading-relaxed text-zinc-700 [overflow-wrap:anywhere] dark:text-zinc-300', long && 'max-h-72 overflow-y-auto rounded-lg border border-zinc-100 bg-zinc-50/60 px-3 py-2 dark:border-zinc-800 dark:bg-zinc-800/30')}>{children}</div>
     </div>
   )
 }
@@ -147,14 +149,14 @@ export function ActionRow({ row, showPerson }: { row: ReportRow; showPerson: boo
         <ChevronDown className={cx('mt-0.5 size-4 shrink-0 text-zinc-400 transition', !open && '-rotate-90')} />
       </button>
       {open && (
-        <div className="grid gap-3 px-1 pb-4 pl-9 md:grid-cols-2" data-action-detail>
-          <div className="grid content-start gap-3">
+        <div className="grid gap-x-6 gap-y-3 px-1 pb-4 pl-9 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]" data-action-detail>
+          <div className="grid min-w-0 content-start gap-3">
             <div className="flex flex-wrap items-center gap-2 text-[12px] text-zinc-500">
               <span>{stamp(row.at)} · {PLATFORM_LABEL[row.platform]}</span>
               {row.url && <button className="inline-flex items-center gap-1 text-indigo-600 hover:underline dark:text-indigo-400" onClick={() => window.jsd.system.openExternal(row.url)}>Open <ExternalLink className="size-3" /></button>}
             </div>
             {row.replyTo && (
-              <Detail label={`Replied to ${row.replyTo.author || 'a post'}${row.replyTo.community ? ` in r/${row.replyTo.community}` : ''}`}>
+              <Detail long label={`Replied to ${row.replyTo.author || 'a post'}${row.replyTo.community ? ` in r/${row.replyTo.community}` : ''}`}>
                 {row.replyTo.title && <b className="block">{row.replyTo.title}</b>}
                 {row.replyTo.text.length > 700 ? `${row.replyTo.text.slice(0, 700)}…` : row.replyTo.text}
                 <span className="mt-1 block text-[11.5px] text-zinc-400">
@@ -165,10 +167,10 @@ export function ActionRow({ row, showPerson }: { row: ReportRow; showPerson: boo
             {row.match && <Detail label={`${MATCH_LABEL[matchLevel(row.match.score)]} · ${row.match.score}`}>{row.match.why ? `Why it matches: ${row.match.why}` : ''}</Detail>}
             {row.error && !row.ok && <Detail label="What went wrong">{row.error}</Detail>}
           </div>
-          <div className="grid content-start gap-3">
+          <div className="grid min-w-0 content-start gap-3">
             {row.title && <Detail label={row.community ? `Title · r/${row.community}` : 'Title'}>{row.title}</Detail>}
-            {row.text && <Detail label={row.action === 'comment' ? 'Comment' : row.action === 'post_edited' ? 'New text' : 'Text'}>{row.text}</Detail>}
-            {row.aiDraft && row.edited && <Detail label="The AI draft it started from">{row.aiDraft}</Detail>}
+            {row.text && <Detail long label={row.action === 'comment' ? 'Comment' : row.action === 'post_edited' ? 'New text' : 'Text'}>{row.text}</Detail>}
+            {row.aiDraft && row.edited && <Detail long label="The AI draft it started from">{row.aiDraft}</Detail>}
             {row.whyComment && <Detail label={row.action === 'comment' ? 'Why this comment?' : 'Why the AI wrote it this way'}>{row.whyComment}</Detail>}
             {row.promotionType && <Detail label="Mention of the project">{PROMOTION_TEXT[row.promotionType] || row.promotionType}</Detail>}
           </div>

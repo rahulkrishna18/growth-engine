@@ -2,7 +2,7 @@
 // Everything except signing in requires a signed-in person, checked here in
 // the main process; data is limited to what that person may see
 // (administrators see everyone's).
-import { app, BrowserWindow, clipboard, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, ipcMain, shell, type IpcMainInvokeEvent } from 'electron'
 import { EVENTS, IPC, type EventPayloads } from '@shared/ipc'
 import {
   PLATFORMS, type Job, type JobKind, type JobRequest, type NewUserInput, type Platform, type PostQuery, type PostStatus, type ProjectInput,
@@ -13,7 +13,8 @@ import { logActivity, recentActivity } from './db/repos/activity'
 import { getPost, getPostRow, insertComment, queryPosts, setPostStatus } from './db/repos/posts'
 import { listUsers as listUserRows } from './db/repos/users'
 import { accounts } from './services/accounts'
-import { commentFromLink, postFromLink } from './services/comment-link'
+import { commentFromLink, expandLink, postFromLink } from './services/comment-link'
+import { textToHtml } from './services/clipboard-html'
 import { insertPublishedPost } from './db/repos/created-posts'
 import { addPostLink } from './db/repos/engagement'
 import { pickDocuments } from './services/documents'
@@ -142,13 +143,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   // recorded like a posted comment. With the comment's link it is tracked by
   // its ID at once; otherwise analytics finds it among our comments on the
   // post (also when its text was edited there).
-  handle(IPC.postsMarkReplied, (u, id: string, text: string, suggestionId?: string, commentLink?: string, copiedAt?: number) => {
+  handle(IPC.postsMarkReplied, async (u, id: string, text: string, suggestionId?: string, commentLink?: string, copiedAt?: number) => {
     const row = getPostRow(db(), String(id))
     if (!row || !projectFor(u, row.project_id)) return { ok: false, error: 'That post does not exist or is not yours.' }
     const comment = String(text || '').trim()
     if (!comment) return { ok: false, error: 'Write a reply first.' }
     const platform = row.platform as Platform
-    const link = String(commentLink || '').trim() ? commentFromLink(platform, row.url, String(commentLink)) : null
+    const link = String(commentLink || '').trim() ? commentFromLink(platform, row.url, await expandLink(String(commentLink))) : null
     if (link && !link.ok) return link
     const suggestion = suggestionId ? getSuggestion(db(), String(suggestionId)) : undefined
     insertComment(db(), {
@@ -163,13 +164,13 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   })
   // A LinkedIn or X post the person copied, published themselves and marked
   // posted: recorded for reports; with its link, analytics tracks it too.
-  handle(IPC.composeMarkPosted, (u, input: { platform: Platform; text: string; projectId?: string; suggestionId?: string; link?: string; copiedAt?: number }) => {
+  handle(IPC.composeMarkPosted, async (u, input: { platform: Platform; text: string; projectId?: string; suggestionId?: string; link?: string; copiedAt?: number }) => {
     const platform = input?.platform
     if (platform !== 'linkedin' && platform !== 'x') return { ok: false, error: 'Choose LinkedIn or X.' }
     const body = String(input.text || '').trim()
     if (!body) return { ok: false, error: 'Write the post first.' }
     if (input.projectId && !projectFor(u, String(input.projectId))) return { ok: false, error: 'That project does not exist or is not yours.' }
-    const link = String(input.link || '').trim() ? postFromLink(platform, String(input.link)) : null
+    const link = String(input.link || '').trim() ? postFromLink(platform, await expandLink(String(input.link))) : null
     if (link && !link.ok) return link
     const suggestion = input.suggestionId ? getSuggestion(db(), String(input.suggestionId)) : undefined
     const id = insertPublishedPost(db(), { userId: u.id, projectId: input.projectId || null, platform, body, url: link?.ok ? link.value : null, aiSuggestionId: suggestion ? suggestion.id : null, copiedAt: Number(input.copiedAt) || undefined })
@@ -179,10 +180,10 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle(IPC.postsUnmarkReplied, (u, commentId: string) => unmarkReply(u, String(commentId)))
   handle(IPC.composeUnmarkPosted, (u, postId: string) => unmarkPost(u, String(postId)))
   handle(IPC.analyticsUnmark, (u, id: string) => unmarkTarget(u, String(id)))
-  handle(IPC.composeAddLink, (u, postId: string, link: string) => {
+  handle(IPC.composeAddLink, async (u, postId: string, link: string) => {
     const row = db().prepare("SELECT platform, user_id FROM created_posts WHERE id = ? AND platform IN ('linkedin', 'x')").get(String(postId)) as { platform: Platform; user_id: string | null } | undefined
     if (!row || (u.role !== 'admin' && row.user_id !== u.id)) return { ok: false, error: 'That post does not exist or is not yours.' }
-    const url = postFromLink(row.platform, String(link || ''))
+    const url = postFromLink(row.platform, await expandLink(String(link || '')))
     if (!url.ok) return url
     addPostLink(db(), String(postId), url.value)
     logActivity(db(), { userId: u.id, userName: u.name, platform: row.platform, action: 'post_link_added', entityType: 'post', entityId: String(postId) })
@@ -253,7 +254,7 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   handle(IPC.analyticsGet, (u, query: AnalyticsQuery) => buildAnalytics(db(), u, query || {}, limitsStatus()))
   handle(IPC.analyticsItem, (u, id: string) => analyticsItem(db(), u, String(id)))
   handle(IPC.analyticsRefresh, (u, id: string) => refreshTarget(u, String(id)))
-  handle(IPC.analyticsCheckDay, (u, day: { day: string; from: number; to: number; force?: boolean }) => checkDay(u, day || { day: '', from: 0, to: 0 }))
+  handle(IPC.analyticsCheckDay, (u, day: { day: string; from: number; to: number; force?: boolean; platforms?: Platform[] }) => checkDay(u, day || { day: '', from: 0, to: 0 }))
   handle(IPC.analyticsCheckState, () => checkState())
   handle(IPC.analyticsEstimateDay, (u, day: { from: number; to: number }) => estimateDay(u, day || { from: 0, to: 0 }))
   handle(IPC.analyticsSettings, () => analyticsSettings())
@@ -291,6 +292,14 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
     return redditPosts().openDraft({ ...(draft || ({} as RedditDraft)), aiSuggestionId }, u.id)
   })
   handle(IPC.redditMarkPosted, (u, id: string) => (ownDraft(u, id) ? redditPosts().markPosted(String(id)) : notYours))
+  // Copy & open (D11): the person posted it on Reddit and marks it posted here.
+  handle(IPC.redditMarkedByHand, async (u, input: RedditDraft & { link?: string; copiedAt?: number }) => {
+    if (input?.projectId && !projectFor(u, String(input.projectId))) return { ok: false, error: 'That project does not exist or is not yours.' }
+    const s = input?.aiSuggestionId ? getSuggestion(db(), String(input.aiSuggestionId)) : undefined
+    const aiSuggestionId = s && s.kind === 'post_draft' && s.user_id === u.id ? s.id : undefined
+    const link = String(input?.link || '').trim()
+    return redditPosts().markedByHand({ ...(input || ({} as RedditDraft)), aiSuggestionId, link: link ? await expandLink(link) : '' }, u.id)
+  })
   handle(IPC.redditCancel, (u, id: string) => (ownDraft(u, id) ? redditPosts().cancel(String(id)) : notYours))
   handle(IPC.redditSubmitUrl, (u, id: string, url: string) => (ownDraft(u, id) ? redditPosts().setUrl(String(id), String(url || '')) : notYours))
   handle(IPC.redditRecheck, (u, id: string) => (ownDraft(u, id) ? redditPosts().recheck(String(id)) : notYours))
@@ -307,7 +316,8 @@ export function registerIpc(getWindow: () => BrowserWindow | null): void {
   ipcMain.handle(IPC.openExternal, (_e, url: string) => {
     try { const u = new URL(url); if (['https:', 'http:'].includes(u.protocol)) shell.openExternal(u.toString()) } catch { /* ignore */ }
   })
-  handle(IPC.copy, (_u, text: string) => { clipboard.writeText(String(text || '')) })
+  // Plain text and HTML: rich editors (LinkedIn, Reddit) keep the paragraphs from the HTML.
+  handle(IPC.copy, async (_u, text: string) => { const t = String(text || ''); await clipboard.write([new ClipboardItem({ 'text/plain': t, 'text/html': textToHtml(t) })]) })
   handle(IPC.info, async (): Promise<SystemInfo> => {
     const chrome = await locateChrome()
     return { version: app.getVersion(), electron: process.versions.electron, chrome: chrome ? { found: true, path: chrome.replace(/\/Contents\/MacOS\/.*$/, '') } : { found: false }, dataDir: app.getPath('userData') }

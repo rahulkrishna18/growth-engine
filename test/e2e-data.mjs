@@ -46,8 +46,8 @@ try {
   await win.waitForSelector('[data-setup-form]', { timeout: 15000 })
   await win.fill('[data-setup-form] [data-name]', 'Data Admin')
   await win.fill('[data-setup-form] [data-email]', 'data-admin@example.com')
-  await win.fill('[data-setup-form] [data-password]', 'correct horse 2')
-  await win.fill('[data-setup-form] [data-password-repeat]', 'correct horse 2')
+  await win.fill('[data-setup-form] [data-password]', 'correct horse 2!')
+  await win.fill('[data-setup-form] [data-password-repeat]', 'correct horse 2!')
   await win.click('[data-setup-form] [data-submit]') // "Keep me signed in" is on by default
   await win.waitForSelector('[data-user-name]', { timeout: 15000 })
   const logs1 = (await win.evaluate(() => window.jsd.system.logs())).map((l) => l.text)

@@ -105,6 +105,7 @@ const api: JsdApi = {
     list: () => call(IPC.redditList),
     openDraft: (draft) => call(IPC.redditOpenDraft, draft),
     markPosted: (id) => call(IPC.redditMarkPosted, id),
+    markedByHand: (input) => call(IPC.redditMarkedByHand, input),
     cancel: (id) => call(IPC.redditCancel, id),
     submitUrl: (id, url) => call(IPC.redditSubmitUrl, id, url),
     recheck: (id) => call(IPC.redditRecheck, id),

@@ -255,23 +255,30 @@ describe('Reddit', () => {
         { id: 't1_c1', score: 4, comments: null, text: 'That  tracks with what practitioners find.', permalink: '/r/Ai4Privacy/comments/1xvk0d1/t/c1/', at: 1000 },
         { id: 't1_gone', score: 1, comments: null, text: '[removed]', permalink: '/r/x/comments/abc/t/gone/', at: 900 },
       ] },
-      [SUBMITTED]: { url: SUBMITTED, things: 1, items: [{ id: 't3_p1', score: 12, comments: 3, text: 'My post', permalink: '/r/x/comments/p1/my_post/', at: 800 }] },
+      [SUBMITTED]: { url: SUBMITTED, things: 2, items: [{ id: 't3_p1', score: 12, comments: 3, text: 'My post', permalink: '/r/x/comments/p1/my_post/', at: 800 },
+        { id: 't3_p2', score: 1, comments: 1, text: 'Removed post', permalink: '/r/x/comments/p2/removed/', at: 700 }] },
+      // Each post's own page: what it says to its author (the profile still lists a removed post).
+      'https://www.reddit.com/comments/p1/': '',
+      'https://www.reddit.com/comments/p2/': 'this post has been removed by the moderators of r/opensource.',
     })
     const items = [
       { key: 'a', kind: 'comment', externalId: 't1_c1', pageUrl: 'https://www.reddit.com/r/Ai4Privacy/comments/1xvk0d1/' },
       { key: 'b', kind: 'comment', externalId: 't1_gone', pageUrl: 'u' },
       { key: 'c', kind: 'comment', externalId: 't1_old', pageUrl: 'u' },
       { key: 'd', kind: 'post', externalId: 't3_p1', pageUrl: 'u' },
+      { key: 'e', kind: 'post', externalId: 't3_p2', pageUrl: 'u' },
     ]
     const r = await e.collectReddit(page, items, 5)
-    expect(visited).toEqual([COMMENTS, SUBMITTED])
-    expect(r.used).toBe(2)
+    expect(visited).toEqual([COMMENTS, SUBMITTED, 'https://www.reddit.com/comments/p1/', 'https://www.reddit.com/comments/p2/'])
+    expect(r.used).toBe(4)
     expect(r.results).toEqual([
       { key: 'a', source: 'profile_page', metrics: { likes: 4, replies: null, shares: null, views: null, extra: {} }, text: 'That tracks with what practitioners find.' },
       { key: 'b', gone: true, missing: 'removed or deleted' },
       { key: 'c', missing: 'not among your newest 100 comments on your Reddit profile' },
       { key: 'd', source: 'profile_page', metrics: { likes: 12, replies: 3, shares: null, views: null, extra: {} } },
+      { key: 'e', gone: true, missing: 'this post has been removed by the moderators of r/opensource' },
     ])
+    expect(['[ Removed by Reddit ]', '[deleted]'].every(e.removedText)).toBe(true)
     // Comments only: the posts page is not loaded; no .json request anywhere.
     const only = profilePage({ [COMMENTS]: { url: COMMENTS, things: 1, items: [] } })
     await e.collectReddit(only.page, [items[0]], 5)

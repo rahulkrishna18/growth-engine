@@ -16,7 +16,7 @@ const electron = require('electron')
 const main = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'jsd-rp-')), 'main.cjs')
 fs.writeFileSync(main, `
 const { app, BrowserWindow } = require('electron')
-const { readRedditProfilePage } = require(${JSON.stringify(path.join(root, 'automation', 'vendor', 'engagement.js'))})
+const { readRedditProfilePage, redditPostRemoved } = require(${JSON.stringify(path.join(root, 'automation', 'vendor', 'engagement.js'))})
 const { readRedditSearchPage } = require(${JSON.stringify(path.join(root, 'automation', 'vendor', 'browser.js'))})
 app.whenReady().then(async () => {
   const out = {}
@@ -25,6 +25,10 @@ app.whenReady().then(async () => {
     await w.loadFile(${JSON.stringify(path.join(root, 'test', 'fixtures'))} + '/' + name + '.html')
     out[name] = await w.webContents.executeJavaScript('(' + readRedditProfilePage.toString() + ')()')
   }
+  await w.loadFile(${JSON.stringify(path.join(root, 'test', 'fixtures'))} + '/reddit-post-removed.html')
+  out.removed = await w.webContents.executeJavaScript('(' + redditPostRemoved.toString() + ')()')
+  await w.loadFile(${JSON.stringify(path.join(root, 'test', 'fixtures'))} + '/reddit-profile-old.html')
+  out.notRemoved = await w.webContents.executeJavaScript('(' + redditPostRemoved.toString() + ')()')
   await w.loadFile(${JSON.stringify(path.join(root, 'test', 'fixtures'))} + '/reddit-search-old.html')
   out.search = await w.webContents.executeJavaScript('(' + readRedditSearchPage.toString() + ')()')
   process.stdout.write('RESULT ' + JSON.stringify(out) + '\\n')
@@ -59,6 +63,10 @@ record('RS1', 'Search page: a text post with its whole text (paragraphs and list
 record('RS2', 'A link post has no text of its own (title only, counts with thousands); text hidden by CSS is still read',
   link.body === '' && link.fullText === false && link.counts.likes === 1204 && link.counts.replies === 96
   && hidden.body === 'Which small model gives reliable JSON?' && hidden.fullText === true && hidden.counts.likes === 0 && hidden.counts.replies === null, { link, hidden })
+const { removedText } = require(path.join(root, 'automation', 'vendor', 'engagement.js'))
+record('RS3', 'A post removed by moderators is recognised from its page (its author still sees it on the profile); removed comment texts include "[ Removed by Reddit ]"',
+  /removed by the moderators of r\/opensource/i.test(out.removed) && out.notRemoved === ''
+  && ['[removed]', '[deleted]', '[ Removed by Reddit ]'].every(removedText) && !removedText('I removed the old model.'), { removed: out.removed, notRemoved: out.notRemoved })
 const failed = results.filter((p) => !p).length
 console.log(`\n${results.length - failed}/${results.length} passed`)
 process.exit(failed ? 1 : 0)

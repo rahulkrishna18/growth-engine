@@ -48,7 +48,7 @@ export function syncTargets(db: DB, now = Date.now()): number {
   db.transaction(() => {
     const posts = db.prepare(`SELECT p.id, p.platform, p.status, p.url, p.external_ref, p.user_id, p.project_id, COALESCE(p.opened_at, p.created_at) AS at
       FROM created_posts p WHERE NOT EXISTS (SELECT 1 FROM engagement_targets t WHERE t.kind = 'post' AND t.ref_id = p.id)
-      AND ((p.platform IN ('linkedin', 'x') AND p.status = 'published') OR (p.platform = 'reddit' AND p.status IN ('submitted', 'live') AND p.external_ref LIKE 't3_%'))`).all() as { id: string; platform: Platform; status: string; url: string | null; external_ref: string | null; user_id: string | null; project_id: string | null; at: number }[]
+      AND ((p.platform IN ('linkedin', 'x') AND p.status = 'published') OR (p.platform = 'reddit' AND p.status IN ('submitted', 'live', 'unconfirmed') AND p.external_ref LIKE 't3_%'))`).all() as { id: string; platform: Platform; status: string; url: string | null; external_ref: string | null; user_id: string | null; project_id: string | null; at: number }[]
     for (const p of posts) {
       if (p.platform !== 'reddit' && !p.url) {
         added += insert.run(randomUUID(), 'post', p.id, p.platform, p.user_id, p.project_id, '', '', p.at, 'active', LOOKING_FOR_POST, null, now, now).changes
@@ -187,11 +187,17 @@ export function recordCheck(db: DB, targetId: string, r: CheckResult, now = Date
 
 // Page checks (LinkedIn, X) or API requests (Reddit) used since `since`, from
 // the job history (analytics, and reading our history for the writing style). A failed job counts its whole allowance.
+// The day's analytics use, counted per post or comment checked (Rahul, 20 Nov
+// 2026), however many pages that took: a read counts each item; finding an item
+// without an ID counts only when it is not found (one found is counted when read).
 export function analyticsUsage(db: DB, platform: Platform, since: number): number {
-  const rows = db.prepare(`SELECT status, args, result FROM jobs WHERE platform = ? AND kind IN ('engagement', 'findComment', 'readHistory', 'findPosts') AND created_at >= ? AND status IN ('running', 'succeeded', 'failed')`).all(platform, since) as { status: string; args: string; result: string | null }[]
+  const rows = db.prepare(`SELECT kind, status, args, result FROM jobs WHERE platform = ? AND kind IN ('engagement', 'findComment', 'findPosts') AND created_at >= ? AND status IN ('running', 'succeeded', 'failed')`).all(platform, since) as { kind: string; status: string; args: string; result: string | null }[]
   return rows.reduce((n, r) => {
-    const used = fromJson<{ used?: number }>(r.result, {}).used
-    return n + (typeof used === 'number' ? used : Number(fromJson<{ limit?: number }>(r.args, {}).limit) || 1)
+    const args = fromJson<{ items?: unknown[]; wants?: unknown[] }>(r.args, {})
+    const result = r.status === 'succeeded' ? fromJson<{ found?: number; results?: { found?: number }[] }>(r.result, {}) : null
+    if (r.kind === 'engagement') return n + (args.items?.length || 1)
+    if (r.kind === 'findComment') return n + (result?.found === 1 ? 0 : 1)
+    return n + (result?.results ? result.results.filter((x) => !x.found).length : args.wants?.length || 1)
   }, 0)
 }
 
@@ -228,24 +234,15 @@ export function snapshotsOf(db: DB, targetIds: string[], before: number): Map<st
 }
 // What fits in one job. LinkedIn: one page per post page (its comments come
 // with it), nothing more for our own posts.
+// What fits in one job: `budget` posts and comments (the daily limit counts
+// items). limit: the pages the worker may load for them (a safety cap): Reddit
+// two profile pages plus one per post; X one per item; LinkedIn one per post
+// page, shared by our post and our comments on it.
 export function pick(platform: Platform, due: TargetRow[], budget: number): { targets: TargetRow[]; limit: number } {
-  if (platform === 'reddit') {
-    const targets = due.slice(0, 100)
-    const comments = targets.filter((t) => t.kind === 'comment').length
-    return { targets, limit: Math.min(budget, 2 + comments) }
-  }
-  if (platform === 'x') { const targets = due.slice(0, budget); return { targets, limit: targets.length } }
-  const targets: TargetRow[] = []
-  const pages = new Map<string, number>()
-  let cost = 0
-  for (const t of due) {
-    const add = pages.has(t.page_url) ? 0 : 1
-    if (cost + add > budget) continue
-    cost += add
-    pages.set(t.page_url, 1)
-    targets.push(t)
-  }
-  return { targets, limit: cost }
+  const targets = due.slice(0, Math.max(0, Math.min(budget, platform === 'reddit' ? 100 : budget)))
+  if (platform === 'reddit') return { targets, limit: 2 + targets.length }
+  if (platform === 'x') return { targets, limit: targets.length }
+  return { targets, limit: new Set(targets.map((t) => t.page_url)).size }
 }
 
 // One day's manual check: what was published in [from, to) that this person

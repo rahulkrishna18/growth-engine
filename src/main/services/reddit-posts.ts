@@ -66,6 +66,10 @@ class RedditPosts extends EventEmitter {
     // unknown; the user can paste the link or check again.
     markOpenDraftsUnconfirmed(db(), 'The app closed while the draft was open. If you posted it, paste its link or check again.', Date.now())
     this.posts = recentRedditPosts(db(), KEEP_POSTS).reverse() // oldest first, like openDraft order
+    // Posts left "Verifying" because Reddit refused the check (before this was handled).
+    for (const p of this.posts) {
+      if (p.status === 'submitted' && p.thingId && /^Could not verify it/.test(p.note || '')) this.changed(p, { status: 'unconfirmed', url: p.url || openLink(p.thingId), note: unverifiable(p.note!.replace(/^Could not verify it: /, '')) })
+    }
   }
 
   // Newest first; `visible` limits it to what the signed-in person may see.
@@ -73,13 +77,9 @@ class RedditPosts extends EventEmitter {
   get(id: string): RedditPost | undefined { const p = this.find(id); return p ? { ...p } : undefined }
 
   async openDraft(input: RedditDraft, userId?: string): Promise<Result<RedditPost>> {
-    const draft: RedditDraft = {
-      subreddit: String(input.subreddit || '').replace(/^\/?r\//i, '').trim(),
-      title: String(input.title || '').trim(), text: String(input.text || '').trim(), flair: String(input.flair || '').trim(),
-    }
-    if (!/^[A-Za-z0-9_]{3,21}$/.test(draft.subreddit)) return { ok: false, error: 'Enter a valid subreddit name, without r/.' }
-    if (!draft.title) return { ok: false, error: 'Enter a title.' }
-    if (draft.title.length > 300) return { ok: false, error: 'Reddit titles can be at most 300 characters.' }
+    const checked = cleanDraft(input)
+    if (!checked.ok) return checked
+    const draft = checked.value
     if (this.active) return { ok: false, error: 'A Reddit draft is already open in Chrome. Finish or cancel it first.' }
     const exe = await locateChrome()
     if (!exe) return { ok: false, error: 'Google Chrome was not found. Install Chrome to publish Reddit posts.', code: 'NO_CHROME' }
@@ -97,6 +97,28 @@ class RedditPosts extends EventEmitter {
     log(`[reddit post] Opened Google Chrome (no automation) at r/${draft.subreddit}/submit${bodyInUrl ? '' : ' (body too long for the link: use Copy body)'}.`)
     this.changed(post)
     return { ok: true, value: post }
+  }
+
+  // Copy & open (D11): published on Reddit by the person and marked posted
+  // here. With its link the ID is known (verified, tracked in Analytics);
+  // without it the card asks for the link.
+  async markedByHand(input: RedditDraft & { link?: string; copiedAt?: number }, userId?: string): Promise<Result<RedditPost>> {
+    const checked = cleanDraft(input)
+    if (!checked.ok) return checked
+    const link = String(input.link || '').trim()
+    const thingId = link ? thingIdFromUrl(link) : null
+    if (link && !thingId) return { ok: false, error: 'That is not a Reddit post link (…/comments/<id>/…). On Reddit: Share → Copy link.' }
+    const now = Date.now()
+    const copiedAt = Number(input.copiedAt) || now
+    const post: RedditPost = { ...checked.value, id: randomUUID(), status: thingId ? 'submitted' : 'unconfirmed', createdAt: Math.min(copiedAt, now), openedAt: now, checks: 0,
+      ...(thingId ? { thingId, url: openLink(thingId), note: 'Marked as posted. Verifying…' } : { note: 'Marked as posted. Paste its link (on Reddit: Share → Copy link) so Analytics can track it.' }),
+      ...(userId ? { userId } : {}), ...(input.projectId ? { projectId: input.projectId } : {}), ...(input.aiSuggestionId ? { aiSuggestionId: input.aiSuggestionId } : {}) }
+    this.posts.push(post)
+    if (this.posts.length > KEEP_POSTS) this.posts.splice(0, this.posts.length - KEEP_POSTS)
+    this.changed(post)
+    log(`[reddit post] Marked as posted by hand in r/${post.subreddit}${thingId ? ` (${thingId})` : ' (no link yet)'}.`)
+    if (thingId) this.verify(post).catch(() => {})
+    return { ok: true, value: { ...post } }
   }
 
   // "I've posted": close Chrome (it writes History on quit); chromeExited()
@@ -208,9 +230,13 @@ class RedditPosts extends EventEmitter {
     if (!post.thingId) return
     const r = await jobQueue().enqueue<VerifyResult>({ kind: 'verifyRedditPost', platform: 'reddit', background: true, userId: post.userId, projectId: post.projectId, args: { thingId: post.thingId } })
     const checks = post.checks + 1
-    if (!r.ok) {
-      const why = r.code === 'NOT_LOGGED_IN' ? 'Connect Reddit on the Accounts page so the app can verify it.' : `Could not verify it: ${r.error}`
-      this.changed(post, { checks, checkedAt: Date.now(), note: why })
+    if (!r.ok && r.code === 'NOT_LOGGED_IN') {
+      this.changed(post, { checks, checkedAt: Date.now(), note: 'Connect Reddit on the Accounts page so the app can verify it.' })
+    } else if (!r.ok) {
+      // Reddit refuses the status check (HTTP 403 since Nov 2026, T18): not
+      // "Verifying" for ever; the person opens it on Reddit to see it.
+      this.changed(post, { checks, checkedAt: Date.now(), status: 'unconfirmed', url: post.url || openLink(post.thingId), note: unverifiable(r.error) })
+      return
     } else if (!r.value.found) {
       this.changed(post, { checks, checkedAt: Date.now(), status: checks >= 2 ? 'unconfirmed' : 'submitted', note: 'Reddit does not list this post (yet).' })
     } else if (r.value.removedBy || r.value.deleted) {
@@ -252,4 +278,20 @@ let instance: RedditPosts | null = null
 export function redditPosts(): RedditPosts {
   if (!instance) instance = new RedditPosts()
   return instance
+}
+
+// The post's address from its ID (Reddit redirects /comments/<id> to the full link).
+const openLink = (thingId?: string): string | undefined => (thingId ? `https://www.reddit.com/comments/${thingId.replace(/^t3_/i, '')}/` : undefined)
+const unverifiable = (error: string): string => `Reddit did not let the app check this post (${error.replace(/^Reddit did not answer the post check \(|\)\.?$/g, '')}). Open it on Reddit to see whether it is live.`
+
+// Subreddit and title checked, everything trimmed.
+function cleanDraft(input: RedditDraft): Result<RedditDraft> {
+  const draft: RedditDraft = {
+    subreddit: String(input.subreddit || '').replace(/^\/?r\//i, '').trim(),
+    title: String(input.title || '').trim(), text: String(input.text || '').trim(), flair: String(input.flair || '').trim(),
+  }
+  if (!/^[A-Za-z0-9_]{3,21}$/.test(draft.subreddit)) return { ok: false, error: 'Enter a valid subreddit name, without r/.' }
+  if (!draft.title) return { ok: false, error: 'Enter a title.' }
+  if (draft.title.length > 300) return { ok: false, error: 'Reddit titles can be at most 300 characters.' }
+  return { ok: true, value: draft }
 }

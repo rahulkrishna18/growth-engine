@@ -43,8 +43,8 @@ try {
   await win.uncheck('[data-setup-form] [data-remember]')
   await win.fill('[data-setup-form] [data-name]', 'Ada Admin')
   await win.fill('[data-setup-form] [data-email]', 'ada@example.com')
-  await win.fill('[data-setup-form] [data-password]', 'admin pass 123')
-  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123')
+  await win.fill('[data-setup-form] [data-password]', 'admin pass 123!')
+  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123!')
   await win.click('[data-setup-form] [data-submit]')
   await win.waitForSelector('[data-user-name]', { timeout: 15000 })
 
@@ -93,10 +93,11 @@ try {
     const t = await win.locator('[data-analytics-budget]').textContent()
     return /left today/.test(t) ? Object.fromEntries(await Promise.all(['linkedin', 'reddit', 'x'].map(async (p) => [p, (await win.locator(`[data-analytics-check-platform="${p}"]`).textContent()).replace(/^\S+?(LinkedIn|Reddit|X)/, '')]))) : null
   }, 8000)
-  record('N2a', 'Before Check: per platform, what the day needs and what is left today; too little left is flagged',
-    /2 posts and comments to check · uses 4 posts/.test(budget?.linkedin) && /3 of 3 posts left today · 1 will wait until tomorrow/.test(budget.linkedin)
-    && /1 post or comment to check · uses 3 posts/.test(budget.reddit) && /50 of 50 posts left today/.test(budget.reddit)
-    && /nothing published on this day/.test(budget.x) && /60 of 60 posts left today/.test(budget.x), budget)
+  // Counted per post or comment (20 Nov): 2 LinkedIn items fit in a limit of 3, however many pages they take.
+  record('N2a', 'Before Check: per platform, how many posts and comments to check and what is left today (one each, not per page)',
+    /2 posts and comments to check/.test(budget?.linkedin) && !/uses/.test(budget.linkedin) && /3 of 3 posts left today/.test(budget.linkedin) && !/wait until tomorrow/.test(budget.linkedin)
+    && /1 post or comment to check/.test(budget.reddit) && /50 of 50 posts left today/.test(budget.reddit)
+    && /nothing published on \w+day, /.test(budget.x) && /60 of 60 posts left today/.test(budget.x), budget)
   await win.click('[data-analytics-check-run]')
   const check = await until(async () => {
     const li = await win.locator('[data-analytics-check-platform="linkedin"]').getAttribute('data-status')
@@ -155,15 +156,47 @@ try {
   const rTiles = await win.locator('[data-analytics-tiles] [data-tile-value]').allTextContents()
   record('N7', 'Platform filter on the day: only Reddit, totals follow (no reposts or views: N/A)', !!onlyReddit && rTiles.join('|') === '1|7|2|N/A|N/A', rTiles)
 
-  // Last 7 days (Rahul 18 Nov): today and yesterday together; no date picker; Check stays per day.
+  // Last 7 days (Rahul 18 Nov): today and yesterday together; no date picker; Check all reads the 7 days (19 Nov).
   await win.click('[data-analytics-platform="reddit"]')
   await win.click('[data-option="week"]')
   const weekTiles = await until(async () => { const t = await win.locator('[data-analytics-tiles] [data-tile-value]').allTextContents(); return t[0] === '3' ? t : null }, 5000)
-  const weekNote = await win.locator('[data-analytics-week-note]').count()
   const picker = await win.locator('[data-analytics-day]').count()
   const weekSub = await win.locator('[data-analytics-tiles]').textContent()
-  record('N9', 'Last 7 days: everything published in the last 7 days (today + yesterday here), never compared with "the day before"; no date picker, Check per day only',
-    (weekTiles || []).join('|') === '3|64|12|5|4,104' && weekNote === 1 && picker === 0 && !/the day before/.test(weekSub), { weekTiles, weekNote, picker, weekSub })
+  const weekHelp = await win.textContent('[data-analytics-check]')
+  record('N9', 'Last 7 days: everything published in the last 7 days (today + yesterday here), never compared with "the day before"; no date picker; Check all covers the 7 days',
+    (weekTiles || []).join('|') === '3|64|12|5|4,104' && picker === 0 && !/the day before/.test(weekSub) && /published in the last 7 days/.test(weekHelp), { weekTiles, picker, weekSub, weekHelp })
+  // Check all over the 7 days, then X only.
+  await win.click('[data-analytics-check-run]')
+  const weekRun = await until(async () => { const st = await win.evaluate(() => window.jsd.analytics.checkState()); return st && /^week:/.test(st.day) && st.platform === null ? st : null }, 5000)
+  await until(async () => (await win.getAttribute('[data-analytics-check]', 'data-state')) === 'finished', 120000, 500)
+  const xButton = await win.isEnabled('[data-analytics-check-one="x"]')
+  await win.click('[data-analytics-check-one="x"]')
+  const xRun = await until(async () => { const st = await win.evaluate(() => window.jsd.analytics.checkState()); return st && st.platform === 'x' ? st : null }, 5000)
+  const others = xRun ? xRun.platforms.linkedin.total + xRun.platforms.reddit.total : -1
+  const panel = await until(async () => { const t = await win.textContent('[data-analytics-check]'); return /X only/.test(t) ? t : null }, 5000)
+  record('N10', 'Check all reads the whole 7 days; a platform\'s Check reads only that platform',
+    !!weekRun && xButton && !!xRun && xRun.platforms.x.total > 0 && others === 0 && /X only/.test(panel) && (await win.locator('[data-analytics-select]').count()) === 0, { weekDay: weekRun?.day, x: xRun?.platforms.x.total, others, xButton, panel })
+  await until(async () => (await win.getAttribute('[data-analytics-check]', 'data-state')) === 'finished', 120000, 500)
+  await win.click('[data-option="day"]')
+
+  // The list of posts and comments comes a page at a time (Rahul, 20 Nov).
+  await win.click('[data-option="week"]')
+  await win.waitForSelector('[data-analytics-pagination]', { timeout: 5000 })
+  const allRows = await win.locator('[data-analytics-items] [data-analytics-item]').count()
+  const info20 = await win.textContent('[data-analytics-page-info]')
+  await win.selectOption('[data-analytics-page-size]', '10')
+  const info10 = await win.textContent('[data-analytics-page-info]')
+  const nextOff = await win.isDisabled('[data-analytics-next-page]')
+  record('N11', 'Posts and comments list has pagination: range shown, page size, Previous / Next',
+    info20 === `1–${allRows} of ${allRows}` && info10 === `1–${Math.min(10, allRows)} of ${allRows}` && nextOff === (allRows <= 10) && await win.isDisabled('[data-analytics-prev-page]'), { allRows, info20, info10, nextOff })
+  // Last 30 days (Rahul, 20 Nov): Check all also refreshes older posts and comments.
+  await win.click('[data-option="month"]:visible')
+  const monthHelp = await until(async () => { const t = await win.textContent('[data-analytics-check]'); return /in the last 30 days/.test(t) ? t : null }, 5000)
+  await win.click('[data-analytics-check-run]')
+  const monthRun = await until(async () => { const st = await win.evaluate(() => window.jsd.analytics.checkState()); return st && /^month:/.test(st.day) ? st : null }, 5000)
+  const span = monthRun ? Math.round((monthRun.to - monthRun.from) / 86400000) : 0
+  record('N12', 'Last 30 days: Check all covers the 30 days up to today', !!monthHelp && !!monthRun && span >= 30 && span <= 31, { day: monthRun?.day, span })
+  await until(async () => (await win.getAttribute('[data-analytics-check]', 'data-state')) === 'finished', 120000, 500)
   await win.click('[data-option="day"]')
 
   // Settings has no Analytics section; the Analytics screen in the sidebar is unchanged.

@@ -42,8 +42,8 @@ try {
   await win.uncheck('[data-setup-form] [data-remember]')
   await win.fill('[data-setup-form] [data-name]', 'Ada Admin')
   await win.fill('[data-setup-form] [data-email]', 'ada@example.com')
-  await win.fill('[data-setup-form] [data-password]', 'admin pass 123')
-  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123')
+  await win.fill('[data-setup-form] [data-password]', 'admin pass 123!')
+  await win.fill('[data-setup-form] [data-password-repeat]', 'admin pass 123!')
   await win.click('[data-setup-form] [data-submit]')
   await win.waitForSelector('[data-user-name]', { timeout: 15000 })
 
@@ -54,15 +54,16 @@ try {
   await win.fill('[data-field="name"]', 'Helpdesk Copilot')
   await win.fill('[data-field="description"]', 'Drafts first replies for support teams.')
   await win.fill('[data-field="queries-reddit-1"]', 'helpdesk backlog')
-  const webBox = await win.isChecked('[data-field="webSearch"]')
-  const keywordsHelp = await win.textContent('[data-keywords-help]')
-  const matchingHelp = await win.textContent('[data-matching-help]')
+  const hiddenBoxes = await win.locator('[data-field="webSearch"], [data-field="autoGenerate"]').count()
+  const keywordUi = await win.locator('[data-keywords-help], [data-matching-help], [data-field="group-1"], [data-field="exclude"]').count()
   await win.click('[data-save-project]')
   await win.waitForSelector('[data-project-name]', { timeout: 10000 })
-  const project = (await win.evaluate(() => window.jsd.projects.list()))[0]
-  record('M1', 'Project editor: "Also search the web with AI" is on for a new project and saved', webBox && project?.webSearch === true, { webBox, webSearch: project?.webSearch })
-  record('M1a', 'Project editor (T17): a new project uses AI match; the keyword boxes are explained as optional, highlight only',
-    project?.matchingMode === 'ai' && /Optional with AI match/.test(keywordsHelp) && /scored by AI against the product, whatever words it uses/.test(matchingHelp), { matchingMode: project?.matchingMode, matchingHelp })
+  const saved = (await win.evaluate(() => window.jsd.projects.list()))[0]
+  record('M1', 'Project editor (D12): no "search the web with AI" or "suggest replies automatically"; both saved off', hiddenBoxes === 0 && saved?.webSearch === false && saved?.autoGenerate === false, { hiddenBoxes, webSearch: saved?.webSearch })
+  // The web search itself is still tested below: switched on through the API.
+  const project = (await win.evaluate(async (p) => window.jsd.projects.update(p.id, { ...p, webSearch: true }), saved)).value
+  record('M1a', 'Project editor: keywords are hidden; every project uses AI match',
+    project?.matchingMode === 'ai' && keywordUi === 0, { matchingMode: project?.matchingMode, keywordUi })
 
   // ---- 30 found posts, none scored: 20 about support, 5 about customer service careers, 5 not ----
   // The newest is marked [skip once]: the test AI leaves it out of its first answer.

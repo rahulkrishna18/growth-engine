@@ -60,10 +60,11 @@ export function News({ visible, onDraft, onOpenProjects }: { visible: boolean; o
   const addTopic = (): void => { const t = topic.trim(); if (t && topics.length < MAX_TOPICS) { setTopic(''); void saveTopics([...topics, t]) } }
   const refresh = (): Promise<void> => run('refresh', () => window.jsd.news.refresh(projectId), (r) => {
     setNews(r)
-    const failed = r.failedTopics.length ? ` Google News did not answer for ${r.failedTopics.join(', ')}.` : ''
+    const failed = r.failedTopics.length ? ` Google News did not answer for ${r.failedTopics.join(', ')}; try again in a few minutes.` : ''
+    const empty = r.emptyTopics.length ? ` No news this week for ${r.emptyTopics.join(', ')}: use a broader topic, as news headlines would say it (Suggest again gives such topics).` : ''
     setMessage(r.reused
       ? { tone: 'ok', text: 'Fetched less than 30 minutes ago, so nothing new was fetched.' }
-      : { tone: r.failedTopics.length ? 'warn' : 'ok', text: `${r.added} new ${r.added === 1 ? 'story' : 'stories'}${r.ranked ? `, ${r.ranked} ranked for ${currentProject.name}` : ''}.${failed}` })
+      : { tone: failed || empty ? 'warn' : 'ok', text: `${r.added} new ${r.added === 1 ? 'story' : 'stories'}${r.ranked ? `, ${r.ranked} ranked for ${currentProject.name}` : ''}.${failed}${empty}` })
   })
   const main = (news?.items || []).filter((i) => i.relevance !== null && i.relevance >= (news?.minRelevance ?? 40))
   const less = (news?.items || []).filter((i) => !main.includes(i))

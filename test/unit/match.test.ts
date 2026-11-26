@@ -137,7 +137,7 @@ describe('Discovery by match', () => {
   afterEach(() => closeDatabase())
   const make = (name: string) => createProject(admin, { name, platforms: { reddit: { platform: 'reddit', enabled: true, searchQueries: ['helpdesk'], requiredKeywordGroups: [], excludeKeywords: [], filters: {} } } as never })
 
-  it('AI match is saved as a matching mode and passed to discovery; Strict and Broad stay as they were', () => {
+  it('AI match is saved as a matching mode; discovery uses AI match for every project while keywords are hidden', () => {
     const p = make('P')
     if (!p.ok) throw new Error(p.error)
     expect(p.value.matchingMode).toBe('strict')   // without a choice (API), as before
@@ -147,8 +147,10 @@ describe('Discovery by match', () => {
     expect(saved.matchingMode).toBe('ai')
     expect(discoveryConfig(saved, 'reddit').keywords.matchingMode).toBe('ai')
     expect(db().prepare('SELECT matching_mode, ai_match FROM projects WHERE id = ?').get(p.value.id)).toEqual({ matching_mode: 'high_recall', ai_match: 1 })
-    updateProject(admin, p.value.id, { ...saved, matchingMode: 'strict' })
-    expect(projectFor(admin, p.value.id)?.matchingMode).toBe('strict')
+    updateProject(admin, p.value.id, { ...saved, matchingMode: 'strict', requiredKeywordGroups: [['helpdesk']], excludeKeywords: ['hiring'] })
+    const strict = projectFor(admin, p.value.id)!
+    expect(strict.matchingMode).toBe('strict')
+    expect(discoveryConfig(strict, 'reddit').keywords).toEqual({ requiredKeywordGroups: [], excludeKeywords: [], matchingMode: 'ai' })
   })
 
   it('Reddit: the post\'s own text replaces the search card, is scored again once, and later searches do not overwrite it', () => {

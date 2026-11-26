@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { LogIn, LogOut, RefreshCw } from 'lucide-react'
-import { PLATFORMS, PLATFORM_LABEL, type AccountState, type Platform, type SystemInfo } from '@shared/types'
+import { PLATFORMS, PLATFORM_LABEL, type AccountState, type Platform } from '@shared/types'
 import { Badge, Button, Card, Notice, PageHeader, PlatformMark } from '../components/ui'
 import { timeAgo } from '../lib/format'
 import { useStore } from '../lib/store'
@@ -27,8 +27,6 @@ function StateBadge({ a }: { a: AccountState }) {
 export function Accounts() {
   const { accounts, signIn } = useStore()
   const [error, setError] = useState('')
-  const [info, setInfo] = useState<SystemInfo | null>(null)
-  useEffect(() => { window.jsd.system.info().then(setInfo) }, [])
   const connected = PLATFORMS.filter((p) => accounts[p].state === 'connected').length
   const firstRun = connected === 0 && PLATFORMS.every((p) => ['unknown', 'disconnected'].includes(accounts[p].state))
 
@@ -98,20 +96,7 @@ export function Accounts() {
           )
         })}
 
-        <Card className="flex items-center gap-4">
-          <span className="inline-flex size-10 items-center justify-center rounded-lg bg-zinc-100 text-[11px] font-semibold text-zinc-500 dark:bg-zinc-800">Chrome</span>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2.5">
-              <span className="text-[15px] font-semibold">Reddit posting</span>
-              {info && (info.chrome.found ? <Badge tone="ok">Chrome found</Badge> : <Badge tone="warn">Chrome not found</Badge>)}
-            </div>
-            <p className="mt-0.5 text-[12.5px] text-zinc-500">
-              Reddit removes posts made from automated browsers, so Reddit drafts open in Google Chrome and you click Post.
-              The first time, sign in to Reddit in that Chrome window; it stays signed in.
-            </p>
-          </div>
-          {info && !info.chrome.found && <Button variant="secondary" onClick={() => window.jsd.system.openExternal('https://www.google.com/chrome/')}>Get Chrome</Button>}
-        </Card>
+        {/* Reddit posting (Chrome drafts) is not shown for now: Reddit uses Copy & open in Compose (D11). */}
       </div>
     </div>
   )

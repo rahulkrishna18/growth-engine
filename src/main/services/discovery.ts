@@ -7,7 +7,7 @@
 // is scored against the product in the background (match.ts).
 import { createHash } from 'node:crypto'
 import { contentKey, keywordMatches, leftOut, normalizeFoundPost, type Eligibility, type RawFoundPost } from '@shared/normalize'
-import { MAX_POSTS_PER_PHRASE, PLATFORMS, PLATFORM_LABEL, type DiscoveredPost, type DiscoveryResult, type DiscoveryRun, type Platform, type Project, type PublicUser, type Result, type WebFindResult } from '@shared/types'
+import { MAX_POSTS_PER_PHRASE, PLATFORMS, PLATFORM_LABEL, type DiscoveredPost, type DiscoveryResult, type DiscoveryRun, type EmptyPhrase, type Platform, type Project, type PublicUser, type Result, type WebFindResult } from '@shared/types'
 import { db } from '../db'
 import { logActivity } from '../db/repos/activity'
 import { applyRedditCounts, getPost, redditPostsWithoutText, upsertPosts, type IncomingPost } from '../db/repos/posts'
@@ -100,7 +100,7 @@ async function findOnWeb(user: PublicUser, project: Project, platforms: Platform
 
 async function discoverOne(user: PublicUser, project: Project, platform: Platform): Promise<DiscoveryResult> {
   const cfg = discoveryConfig(project, platform)
-  const r = await jobQueue().enqueue<{ posts: RawFoundPost[]; ms: number; eligibility?: Eligibility }>({
+  const r = await jobQueue().enqueue<{ posts: RawFoundPost[]; ms: number; eligibility?: Eligibility; empty?: EmptyPhrase[] }>({
     kind: 'discover', platform, userId: user.id, projectId: project.id,
     label: `Discover · ${project.name} · ${PLATFORM_LABEL[platform]}`,
     args: { queries: cfg.queries, keywords: cfg.keywords, filters: cfg.filters, limit: cfg.filters.limit ?? MAX_POSTS_PER_PHRASE },
@@ -121,8 +121,10 @@ async function discoverOne(user: PublicUser, project: Project, platform: Platfor
   if (project.autoGenerate && saved.added.length && aiStatusBase().configured) autoSuggest(user, project.id, saved.added)
   const result: DiscoveryResult = { platform, ok: true, found: incoming.length, added: saved.added.length, updated: saved.updated.length, duplicates: saved.duplicates }
   if (r.value.eligibility) { result.searched = r.value.eligibility.found; result.leftOut = leftOut(r.value.eligibility) }
+  if (r.value.empty?.length) result.emptyPhrases = r.value.empty
   const searched = result.searched !== undefined ? `${result.searched} returned by the search, ` : ''
-  logActivity(db(), { userId: user.id, userName: user.name, projectId: project.id, platform, action: 'discovery_run', detail: `${searched}${result.found} kept, ${result.added} new, ${result.updated} seen before, ${result.duplicates} duplicates` })
+  const none = result.emptyPhrases ? `; no posts for ${result.emptyPhrases.map((e) => `"${e.phrase}" (${e.shown.replace('_', ' ')})`).join(', ')}` : ''
+  logActivity(db(), { userId: user.id, userName: user.name, projectId: project.id, platform, action: 'discovery_run', detail: `${searched}${result.found} kept, ${result.added} new, ${result.updated} seen before, ${result.duplicates} duplicates${none}` })
   return result
 }
 

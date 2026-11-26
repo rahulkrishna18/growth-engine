@@ -14,7 +14,7 @@ import { fakeAnswer } from './fake'
 import { blockedSites } from '../match-text'
 
 const PER_USER_HOUR = 100
-const PER_DAY = 800
+const PER_DAY = 250
 const HOUR = 60 * 60 * 1000
 
 // Models where Anthropic's server-side refusal fallback is available.

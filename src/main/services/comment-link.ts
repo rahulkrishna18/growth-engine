@@ -62,3 +62,27 @@ export function postFromLink(platform: Platform, link: string): Result<string> {
   const m = /urn:li:(activity|ugcPost|share):(\d+)/.exec(decodeURIComponent(u.pathname)) || /-(activity|ugcPost|share)-(\d+)/.exec(u.pathname)
   return m ? { ok: true, value: `https://www.linkedin.com/feed/update/urn:li:${m[1]}:${m[2]}/` } : bad('Use "Copy link to post" in the ··· menu of your post on LinkedIn.')
 }
+
+// Short links ("Share" on the apps gives these): lnkd.in/…, reddit.com/r/<sub>/s/…,
+// redd.it/…, t.co/… They are followed (redirects only, at most 3, nothing
+// else is read) to the full link, which the checks above then read.
+export const isShortLink = (link: string): boolean => {
+  try {
+    const u = new URL(String(link || '').trim())
+    const host = u.hostname.replace(/^(www|old|new)\./, '')
+    return host === 'lnkd.in' || host === 'redd.it' || host === 't.co' || (host === 'reddit.com' && /^\/r\/[^/]+\/s\/[^/]+/.test(u.pathname))
+  } catch { return false }
+}
+
+export async function expandLink(link: string, fetcher: typeof fetch = fetch): Promise<string> {
+  let url = String(link || '').trim()
+  for (let i = 0; i < 3 && isShortLink(url); i++) {
+    try {
+      const r = await fetcher(url, { method: 'GET', redirect: 'manual', signal: AbortSignal.timeout(8000), headers: { 'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36' } })
+      const next = r.headers.get('location')
+      if (!next) break
+      url = new URL(next, url).toString()
+    } catch { break }
+  }
+  return url
+}

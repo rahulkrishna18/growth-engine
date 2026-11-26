@@ -43,6 +43,8 @@ export function fakeAnswer(kind: string, prompt: string): unknown {
     }
   }
   if (kind === 'news_topics') {
+    // Suggest again (the current topics are in the prompt): five other topics.
+    if (/already follows these topics/.test(prompt)) return { topics: [{ topic: 'Zendesk', kind: 'players' }, { topic: 'customer service trends', kind: 'trends' }, { topic: 'Freshdesk', kind: 'players' }, { topic: 'small business software', kind: 'audience' }, { topic: 'contact center AI', kind: 'industry' }, { topic: 'CX automation', kind: 'trends' }] }
     return { topics: [{ topic: 'customer support AI', kind: 'industry' }, { topic: 'Zendesk', kind: 'players' }, { topic: 'AI agents', kind: 'trends' }, { topic: '"SaaS startups"', kind: 'audience' }, { topic: 'customer support AI', kind: 'industry' }, { topic: 'help desk software', kind: 'industry' }] }
   }
   if (kind === 'news_rank') {
@@ -81,10 +83,9 @@ export function fakeAnswer(kind: string, prompt: string): unknown {
   if (kind === 'post_draft') {
     const reddit = /Reddit post/.test(prompt)
     const news = /<headline>([^<]*)<\/headline>/.exec(prompt)
-    const link = /Include this link once, where it fits: (\S+)/.exec(prompt)
     if (news) return {
       title: reddit ? `Test title about: ${news[1].slice(0, 60)}` : '',
-      body: `Test news draft ${n} about: ${news[1]}. What it means for small teams. ${link ? link[1] : ''}`.trim(),
+      body: `Test news draft ${n} about: ${news[1]}. What it means for small teams. https://news.google.com/rss/articles/TEST?oc=5`,   // a stray link the app must take out
       why: 'Test mode: a news post.', claimsToCheck: [`The news: ${news[1]}`], promotionType: 'non_promotional',
     }
     return {

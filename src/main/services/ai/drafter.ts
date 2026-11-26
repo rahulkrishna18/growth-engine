@@ -9,6 +9,7 @@ import { getPostRow, type PostRow } from '../../db/repos/posts'
 import { postEvents } from '../events'
 import { log, logError } from '../logger'
 import { projectFor } from '../projects'
+import { withoutNewsLinks } from '../news-text'
 import { copyWarning, draftStyle } from '../style'
 import { AiError, runAi } from './client'
 import { ANALYZE_SCHEMA, DRAFT_SCHEMA, REGENERATE_SCHEMA, analyzePrompt, draftPostPrompt, nextAngle, regeneratePrompt, systemPrompt, type PromptNews, type PromptPost } from './prompts'
@@ -105,7 +106,8 @@ export async function draftPost(user: PublicUser, req: PostDraftRequest, news?: 
       prompt: draftPostPrompt({ platform, brief, keyPoints: req.keyPoints, link: req.link, promotion, length, style: draftStyle(platform), news: news || null }),
     })
     const d = r.data
-    const body = platform === 'x' ? fitToPlatform('x', d.body) : tidy(d.body)
+    const raw = news ? withoutNewsLinks(d.body) : d.body
+    const body = platform === 'x' ? fitToPlatform('x', raw) : tidy(raw)
     const title = platform === 'reddit' ? tidy(d.title).slice(0, 300) : ''
     const claims = (Array.isArray(d.claimsToCheck) ? d.claimsToCheck : []).map(tidy).filter(Boolean).slice(0, 12)
     const promotionType = project ? consistentPromotion(d.promotionType, `${title} ${body}`, project.name) : 'non_promotional'

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Check, ClipboardCopy, ExternalLink, Globe } from 'lucide-react'
+import { Check, ClipboardCopy, ExternalLink } from 'lucide-react'
 import { PLATFORMS, PLATFORM_LABEL, type NewsDraft, type Platform, type WriteLimitState } from '@shared/types'
 import { AiDraftPanel } from '../components/AiDraftPanel'
 import { RedditPostCard } from '../components/RedditPostCard'
@@ -21,7 +21,7 @@ export function Compose({ incoming }: { incoming?: NewsDraft | null }) {
   const forThis = (p: Platform): NewsDraft | null => (incoming && incoming.platform === p ? incoming : null)
   return (
     <div>
-      <PageHeader title="Compose" subtitle="Write posts here, then publish them yourself: LinkedIn and X open with your post copied (Copy & open); Reddit opens as a draft in Chrome." />
+      <PageHeader title="Compose" subtitle="Write posts here, then publish them yourself: LinkedIn, X and Reddit open with your post copied (Copy & open)." />
       <StyleRefreshReminder platforms={[platform]} />
       <div className="mb-5 flex items-center justify-between">
         <Segmented value={platform} onChange={setPlatform}
@@ -158,20 +158,35 @@ function RedditComposer({ projectId, incoming }: { projectId: string; incoming: 
   const [text, setText] = useState('')
   const [flair, setFlair] = useState('')
   const [draftId, setDraftId] = useState('') // the AI draft the post started from, if any
-  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const open = reddit.find((p) => p.status === 'draft_open')
   const recent = reddit.filter((p) => p !== open).slice(0, 5)
   const [from, setFrom] = useState<NewsDraft | null>(null)
   useEffect(() => { if (incoming) { setTitle(incoming.title); setText(incoming.body); setDraftId(incoming.id); setFrom(incoming) } }, [incoming?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const openDraft = async () => {
-    setBusy(true); setError('')
-    const r = await window.jsd.reddit.openDraft({ subreddit, title, text, flair, projectId: projectId || undefined, aiSuggestionId: draftId || undefined })
-    setBusy(false)
-    if (!r.ok) setError(r.error)
+  // Copy & open: copies the title and body and opens Reddit's post page in
+  // the browser with them filled in; the person picks flair and posts there.
+  // (Open draft in Chrome is switched off for now.)
+  // Then "Mark as posted" records it (Reports, the daily count; with its link, Analytics).
+  const [copied, setCopied] = useState(false)
+  const [copiedAt, setCopiedAt] = useState(0)
+  const [link, setLink] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [marked, setMarked] = useState('')   // the notice after Mark as posted
+  const copyOpen = async () => {
+    const sub = subreddit.trim(), t = title.trim(), body = text.trim()
+    await window.jsd.system.copy(body ? `${t}\n\n${body}` : t)
+    await window.jsd.system.openExternal(`https://www.reddit.com/r/${encodeURIComponent(sub)}/submit?type=TEXT&title=${encodeURIComponent(t)}&text=${encodeURIComponent(body)}`)
+    setCopied(true); setCopiedAt(Date.now()); setError(''); setMarked('')
   }
-
+  const markPosted = async () => {
+    setBusy(true); setError('')
+    const r = await window.jsd.reddit.markedByHand({ subreddit, title, text, flair, projectId: projectId || undefined, aiSuggestionId: draftId || undefined, link: link.trim() || undefined, copiedAt: copiedAt || undefined })
+    setBusy(false)
+    if (!r.ok) { setError(r.error); return }
+    setMarked(r.value.thingId ? 'Marked as posted. It is under Recent Reddit posts and tracked in Analytics.' : 'Marked as posted. It is under Recent Reddit posts; paste its link there so Analytics can track it.')
+    setCopied(false); setLink(''); setTitle(''); setText(''); setFlair(''); setDraftId(''); setFrom(null)
+  }
   return (
     <div className="grid gap-5">
       <AiDraftPanel platform="reddit" projectId={projectId} incoming={incoming} onDraft={(d) => { setTitle(d.title); setText(d.body); setDraftId(d.id); setFrom(null) }} />
@@ -185,12 +200,22 @@ function RedditComposer({ projectId, incoming }: { projectId: string; incoming: 
         <Field label="Body" hint="optional" className="mt-4"><Textarea rows={6} value={text} onChange={(e) => setText(e.target.value)} data-reddit-body /></Field>
         <div className="mt-4 flex flex-wrap items-center gap-3">
           <p className="flex-1 text-[12.5px] text-zinc-500">
-            Reddit removes posts made by automated browsers, so the draft opens in Google Chrome and you click <b>Post</b> there.
-            The app then confirms with Reddit whether it is live.
+            Copies the post and opens r/{subreddit.trim() || '…'} in your browser with the title and body filled in. Check it, choose flair and click <b>Post</b> there.
           </p>
           <PostLimitNote platform="reddit" state={postLimit} blocked={blocked} />
-          <Button onClick={openDraft} busy={busy} disabled={!!open || !subreddit.trim() || !title.trim() || !!blocked} title={blocked || undefined} icon={<Globe className="size-4" />} data-reddit-open>Open draft in Chrome</Button>
+          <Button onClick={copyOpen} disabled={!subreddit.trim() || !title.trim() || !!blocked} title={blocked || 'Copy the post and open Reddit to publish it'} icon={<ClipboardCopy className="size-4" />} data-compose-copy-open="reddit">Copy &amp; open</Button>
         </div>
+        {copied && (
+          <div className="mt-3 grid gap-2 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2.5 text-[12.5px] text-indigo-900 dark:border-indigo-900 dark:bg-indigo-950 dark:text-indigo-200" data-compose-copied="reddit">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="min-w-0 flex-1">Copied and opened Reddit with the title and body filled in. If a field is empty, paste it (⌘V or Ctrl+V). Publish it there. Posted it?</span>
+              <Button icon={<Check className="size-4" />} busy={busy} disabled={busy} onClick={markPosted} data-compose-mark-posted="reddit">Mark as posted</Button>
+              <Button variant="ghost" disabled={busy} onClick={() => { setCopied(false); setLink('') }} data-compose-not-posted="reddit">Not posted</Button>
+            </div>
+            <Input value={link} onChange={(e) => setLink(e.target.value)} disabled={busy} placeholder="Link to your post (optional): tracks it in Analytics. On Reddit: Share → Copy link" data-compose-link="reddit" />
+          </div>
+        )}
+        {marked && <div className="mt-3" data-compose-posted="reddit"><Notice tone="ok">{marked}</Notice></div>}
       </Card>
       {error && <Notice tone="bad">{error}</Notice>}
       {open && <RedditPostCard post={open} />}
