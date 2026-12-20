@@ -16,7 +16,6 @@ export function Discover() {
   const { accounts } = useStore()
   const [platform, setPlatform] = useState<Platform>('reddit')
   const [queries, setQueries] = useState('customer support software')
-  const [mustContain, setMustContain] = useState('')
   const [limit, setLimit] = useState(10)
   const [sort, setSort] = useState('relevance')
   // The last 7 days by default on every platform, as for new projects.
@@ -33,7 +32,7 @@ export function Discover() {
     const r = await window.jsd.jobs.run<{ posts: FoundPost[]; ms: number }>({
       kind: 'discover', platform,
       label: `Search ${PLATFORM_LABEL[platform]}: ${lines(queries).join(', ').slice(0, 60)}`,
-      args: { queries: lines(queries), mustContain: lines(mustContain), limit, filters: { sort, time: platform === 'x' ? xTime : time, datePosted, order } },
+      args: { queries: lines(queries), limit, filters: { sort, time: platform === 'x' ? xTime : time, datePosted, order } },
     })
     setBusy(false)
     if (r.ok) setResults({ platform, posts: r.value.posts, ms: r.value.ms })
@@ -50,10 +49,8 @@ export function Discover() {
               options={PLATFORMS.map((p) => ({ value: p, label: <><PlatformMark platform={p} size="sm" />{PLATFORM_LABEL[p]}</> }))} />
             {accounts[platform].state !== 'connected' && <Badge tone="warn">{PLATFORM_LABEL[platform]} is not connected</Badge>}
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Search phrases" hint="one per line"><Textarea rows={3} value={queries} onChange={(e) => setQueries(e.target.value)} /></Field>
-            <Field label="Must contain" hint="optional · one group per line, commas = any of"><Textarea rows={3} value={mustContain} onChange={(e) => setMustContain(e.target.value)} placeholder="support, helpdesk, ticket" /></Field>
-          </div>
+          {/* No "Must contain" box (Rahul 27 Nov): a post needs a word from the search phrases. */}
+          <Field label="Search phrases" hint="one per line"><Textarea rows={3} value={queries} onChange={(e) => setQueries(e.target.value)} data-quick-queries /></Field>
           <div className="flex flex-wrap items-end gap-3">
             {platform === 'reddit' && <>
               <Field label="Sort" className="w-36"><Select value={sort} onChange={(e) => setSort(e.target.value)}>{['relevance', 'new', 'hot', 'top', 'comments'].map((o) => <option key={o}>{o}</option>)}</Select></Field>

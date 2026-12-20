@@ -8,3 +8,9 @@ test/*-results.json
 .env.*
 !.env.example
 *.tsbuildinfo
+
+# Local only: working records, chat log and Claude Code config
+TRACKER.md
+LOG.md
+logs/
+.claude/

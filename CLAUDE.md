@@ -35,13 +35,13 @@ At every event:
 2. Update the task's **Status** in `TRACKER.md` and rewrite the one-line **Where we are now**.
 3. New decisions go into `TRACKER.md` › Decisions log (D1, D2, …); open problems go into Open issues.
 
-Every message Rahul types in this folder is saved word for word in `logs/chat-log.md` by `.claude/hooks/log-chat.sh`. It is committed with everything else. Never paste a password or key into the chat.
+Every message Rahul types in this folder is saved word for word in `logs/chat-log.md` by `.claude/hooks/log-chat.sh`. It stays on this machine (`logs/` and `.claude/` are in `.gitignore`, not committed). Never paste a password or key into the chat.
 
 ## 4. Commits
 - Branch: `main` (D1). Commit only when asked (R1), then push.
-- Commit the code, `TRACKER.md`, `LOG.md` and `logs/chat-log.md` together.
+- Commit the code only. `TRACKER.md`, `LOG.md` and `logs/chat-log.md` are local working records (in `.gitignore`), not committed.
 - Message format: `T03 DONE · default search period 7 days`, `T01 FIX: copy button on mobile width`, or `T02 ANALYSIS · ICP filter options`.
-- Put the short commit id in the matching `LOG.md` row.
+- Put the short commit id in the matching `LOG.md` row (local file).
 
 ## 5. DONE report (use exactly this)
 ```

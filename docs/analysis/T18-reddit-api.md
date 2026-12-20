@@ -19,7 +19,7 @@ Reddit has been closing access to its data during 2026. The sources are mostly t
 - **The `.json` pages are being blocked step by step.** Anonymous `.json` requests have returned 403 since about late May 2026, and more routes were blocked around October, also with a normal browser identity ([dev.to](https://dev.to/tonywangca/why-reddit-blocked-unauthenticated-json-in-2026-and-how-to-still-get-reddit-data-58b9), [Crawlora](https://crawlora.net/blog/reddit-json-api-blocked-2026), [reddit-post-notifier issue #67](https://github.com/flytaly/reddit-post-notifier/issues/67)). The app's signed-in requests are now refused too.
 - **Self-service API keys ended in November 2025.** Under Reddit's Responsible Builder Policy, every new API app and any access to Reddit data needs Reddit's approval first ([Reduck](https://reduck.ai/use-cases/reddit-bot-rules-ai-agents), [Fetchlayer](https://fetchlayer.dev/blog/reddit-api-closed-2026), [Redditapis](https://www.redditapis.com/blogs/reddit-data-api-2026)).
 - **New public API requests are reported closed from 31 October 2026,** and the remaining public Data API access is reported to close in March 2027 ([Imisofts](https://imisofts.com/blog/reddit-api-pricing/), [Fetchlayer](https://fetchlayer.dev/blog/reddit-api-closed-2026)).
-- **Commercial use needs a written agreement with Reddit.** There is no public price list; the most cited figure is $0.24 per 1,000 calls (from 2023), and the free tier, 100 requests per minute per app, is for non-commercial use ([Octolens](https://octolens.com/blog/reddit-api-pricing), [Prowlo](https://prowlo.com/blog/reddit-data-api)). Growth Engine is a commercial product.
+- **Commercial use needs a written agreement with Reddit.** There is no public price list; the most cited figure is $0.24 per 1,000 calls (from 2023), and the free tier, 100 requests per minute per app, is for non-commercial use ([Octolens](https://octolens.com/blog/reddit-api-pricing), [Prowlo](https://prowlo.com/blog/reddit-data-api)). Growth Engine would count as a commercial product.
 - Developers report weeks without an answer, or refusals without a reason, when applying ([Redditapis](https://www.redditapis.com/blogs/reddit-data-api-2026)).
 
 ## What this means
@@ -28,7 +28,7 @@ The fix I first suggested, "register a free Reddit app and use the official API"
 ## Options
 | | What | Reddit analytics | Reddit post text in Discovery | Effort | Risk |
 |---|---|---|---|---|---|
-| **1** | **Ask Reddit for API access** (Responsible Builder Policy request, as Growth Engine, for commercial use) | Yes, if approved | Yes, if approved | Rahul applies; Claude builds the OAuth reading after approval (about a day) | Approval unlikely or slow; may need a paid contract; new requests may already be closed |
+| **1** | **Ask Reddit for API access** (Responsible Builder Policy request, as the app's publisher, for commercial use) | Yes, if approved | Yes, if approved | The owner applies; the OAuth reading is built after approval (about a day) | Approval unlikely or slow; may need a paid contract; new requests may already be closed |
 | **2** | **Honest Reddit card plus your own numbers** | You type upvotes and replies when you look (optional); the card says "Reddit no longer gives these numbers to apps · Open on Reddit" | Search card only (as now); "Open" shows the full post | Small (half a day) | None |
 | **3** | **Reddit without analytics** | Replies still recorded and counted, no engagement numbers; the 403 message replaced by a plain note | Search card only | Very small | None |
 | — | Read the same data another way | — | — | — | Not offered: against Reddit's terms, account risk |
@@ -36,7 +36,7 @@ The fix I first suggested, "register a free Reddit app and use the official API"
 Options 2 or 3 can be done now, and option 1 can run alongside them. If Reddit approves, the app switches to the official API.
 
 ## Recommendation
-**Option 2 now, and option 1 in parallel if Growth Engine wants Reddit numbers long term.**
+**Option 2 now, and option 1 in parallel if Reddit numbers matter long term.**
 - Option 2 removes the confusing "HTTP 403" and keeps Analytics honest.
 - It stops the app from sending requests Reddit already refuses: every Check and every search currently makes them. That matters for the account (T04).
 - It lets you record the numbers you care about by hand.

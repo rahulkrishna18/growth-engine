@@ -1,12 +1,98 @@
+<div align="center">
+
 # Growth Engine
 
-A desktop app for macOS and Windows for LinkedIn, Reddit and X: find
-conversations, reply, and publish posts from your own accounts. All browser
-automation runs locally on your computer in the app's own Chromium (Electron), with one separate, saved
-session per platform. Built from the Growth Engine macOS POC
-(`~/Documents/growth-engine-poc`, tag `poc-reference`), which is unchanged.
+**A desktop app that finds relevant conversations on LinkedIn, Reddit and X, drafts replies with AI, and helps you publish from your own accounts.**
 
-## Run
+Electron · React · TypeScript · SQLite · Claude API &nbsp;|&nbsp; macOS and Windows
+
+</div>
+
+![Discovery: posts found for a project, scored for fit, with an AI-drafted reply](docs/screenshots/01-discovery.png)
+
+## Contents
+
+[Overview](#overview) · [Key features](#key-features) · [Screenshots](#screenshots) · [Tech stack](#tech-stack) · [Design decisions](#design-decisions) · [Getting started](#getting-started) · [User guide](#use) · [Testing](#test) · [Packaging](#package) · [Architecture](#how-it-is-built) · [Limitations](#known-limitations)
+
+## Overview
+
+Growth Engine is for people who build or sell a product and want to join the
+conversations where it is relevant, without spending hours searching feeds.
+For each **project** you describe the product, its facts and its brand rules.
+The app then searches LinkedIn, Reddit and X for matching posts, scores how
+well each one fits, and drafts a reply that stays inside the facts you gave it.
+You read, edit and send; nothing is posted without a click from you.
+
+Everything runs on your own computer. Browser automation uses the app's own
+Chromium (Electron) with one saved session per platform, the data lives in a
+local SQLite file, and the only outside service is the AI provider you choose.
+
+## Key features
+
+- **Multi-platform discovery.** Search LinkedIn, Reddit and X per project,
+  with full-text search, platform and status filters, time ranges and sorting.
+  Posts are cleaned and de-duplicated, and each one gets a fit score from 0 to 100.
+- **AI reply drafts you control.** Several versions per post, each with a
+  different angle (direct answer, own experience, practical tip, counterpoint,
+  a question). Every draft says whether it mentions your product, and explains
+  why it was written. A "Read before posting" warning shows when a post is a
+  poor fit.
+- **Guardrails against made-up claims.** The AI may only state the facts and
+  follow the brand rules written in the project. The post is passed as data
+  with its markup neutralised, and replies are checked and tidied before you
+  see them.
+- **Compose with AI.** Draft LinkedIn, X and Reddit posts from a short brief.
+  Copy & open puts the text on your clipboard and opens the site's post box.
+- **News to posts.** Pulls recent news for a project, ranks the stories with a
+  post angle, and opens a draft in Compose.
+- **Analytics.** Likes, replies, reposts and views on what you published,
+  read from your own signed-in accounts, with a trend per post. Checks run
+  only when you click, with a daily limit per platform.
+- **Reports.** Everything posted, edited and deleted in any date range, by
+  platform, project and day, exported as CSV or PDF.
+- **Safe by design.** Posting limits per platform, no hidden background
+  posting, writes that are never retried automatically, and a full activity log.
+- **Private and local.** Passwords are hashed (bcrypt), secrets are encrypted
+  with the OS keychain, and a light and dark theme is included.
+
+## Screenshots
+
+| | |
+|---|---|
+| ![Projects](docs/screenshots/02-projects.png)<br>**Projects**: what to look for, where, and what the AI may say. | ![Compose](docs/screenshots/06-compose.png)<br>**Compose**: draft a post with AI, then Copy & open. |
+| ![Analytics](docs/screenshots/03-analytics.png)<br>**Analytics**: engagement on your published posts and comments. | ![Reports](docs/screenshots/05-reports.png)<br>**Reports**: what was posted and found, as CSV or PDF. |
+| ![Posts and comments](docs/screenshots/04-analytics-posts.png)<br>**Per-post readings** with a trend for each. | ![Accounts](docs/screenshots/07-accounts.png)<br>**Accounts**: one saved session per platform. |
+
+## Tech stack
+
+| Area | Technology |
+|---|---|
+| Desktop shell | Electron (main, preload and renderer processes, context isolation and sandbox on) |
+| UI | React, TypeScript, Tailwind CSS |
+| Build | electron-vite, electron-builder (macOS dmg and zip, Windows installer) |
+| Data | SQLite with better-sqlite3, versioned migrations, FTS5 full-text search |
+| Automation | Playwright code running in a separate Electron host process, one worker per platform |
+| AI | Anthropic Claude API: structured JSON output, prompt caching, usage logging and rate limits |
+| Security | bcryptjs, OS keychain encryption (Electron safeStorage), per-call access checks on every IPC call |
+| Tests | Vitest (unit) and Playwright (end-to-end against the real app) |
+
+## Design decisions
+
+- **A person stays in the loop.** The app drafts and the user publishes.
+  Reddit blocks posts made from automated browsers, so Reddit drafts open in a
+  normal Chrome window and the app only verifies the result.
+- **One lane per platform.** Jobs run one at a time per platform, in
+  parallel across platforms, at least 10 seconds apart for writes, with limits
+  that the main process enforces even if the window is changed.
+- **Typed IPC.** The renderer reaches the app only through a typed contract
+  (`src/shared/ipc.ts`, `src/preload/index.ts`, `src/main/ipc.ts`).
+- **Migrations never touch the repositories.** Each migration runs in one
+  transaction with its own SQL, so old data upgrades safely, and the database
+  is backed up before any upgrade.
+- **Prompts are cached and versioned.** One system prompt per project is the
+  same for every request, so the API reads it from the cache and cost stays low.
+
+## Getting started
 
 Node 22.12+ (the project pins 22.23.3 in `.nvmrc`; run `nvm use` first),
 Google Chrome (only for Reddit posts). Copy `.env.example` to `.env` for local
@@ -15,7 +101,7 @@ only when run from the project folder (`npm run dev` / `npm start`), and `.env`
 is never committed or packaged. Packaged apps take the key from Settings → AI.
 
 ```
-cd ~/Documents/growth-engine
+cd growth-engine
 nvm use
 npm install
 npm run dev        # development, hot reload for the UI
@@ -31,18 +117,16 @@ that gets a member account and is signed in straight away. Accounts exist only
 in that Mac's database, so an account from another Mac does not work there.
 "Keep me signed in on this Mac" keeps the session for 30 days (encrypted with
 the Keychain).
-Members see their own projects and activity; administrators see everyone's and
-manage people under **Users** (add, change role, switch off, set a new
-password; people are switched off, never deleted). Social accounts are shared
-by everyone using the app on this Mac for now; each person connecting their
-own is planned, as is a central (organisation or individual) login.
+Social accounts are shared by everyone using the app on this Mac for now; each
+person connecting their own is planned, as is a central (organisation or
+individual) login.
 
 | Screen | What it does |
 |---|---|
 | **Dashboard** | The first screen: the last 7 or 30 days of one project or all (comments, posts, posts found, AI drafts used and edited, with the change against the 7 days before), a daily chart, bars per platform and project, how many AI drafts were posted as written or edited, what is waiting in the inbox, and the latest actions with their details. |
-| **Inbox** | The current project's discovered posts. **Find new posts** searches the project's platforms. Search (full text), platform and status filters with counts, found-within range, AI filter (with or without an AI draft, strong / moderate or strong / weak fit, drafts that mention the project), sorting (newest found, newest posted, most engagement, best fit by the AI's score), pages of 10/20/50. Each card: cleaned text with See more/See less, original post time (approximate where the site only says "16h") and when it was found, likes/comments/reposts/views where the platform shows them ("—" when it does not), the project keywords it matched, your earlier replies, Reply and Dismiss/Restore, and the AI reply tools (see AI below). |
+| **Discovery** | The current project's discovered posts. **Find new posts** searches the project's platforms. Search (full text), platform and status filters with counts, found-within range, AI filter (with or without an AI draft, strong / moderate or strong / weak fit, drafts that mention the project), sorting (newest found, newest posted, most engagement, best fit by the AI's score), pages of 10/20/50. Each card: cleaned text with See more/See less, original post time (approximate where the site only says "16h") and when it was found, likes/comments/reposts/views where the platform shows them ("—" when it does not), the project keywords it matched, your earlier replies, Reply and Dismiss/Restore, and the AI reply tools (see AI below). |
 | **Projects** | Create, edit and delete projects: name, description, context and brand rules (the only facts AI may use), automatic AI suggestions on/off, keyword groups, exclusions, strict or broad matching, and per platform: on/off, search phrases, filters. Deleting hides a project; its posts, comments and reports are kept. |
-| **Quick search** | Search a platform without saving results (the earlier Discover screen), with the same cleaning and counts as the Inbox. **Suggest a reply** and **Why this post?** on a result keep that one post in the current project's Inbox and open the Inbox's reply panel there (AI drafts, versions, tracked reply). |
+| **Quick search** | Search a platform without saving results (the earlier Discover screen), with the same cleaning and counts as Discovery. **Suggest a reply** and **Why this post?** on a result keep that one post in the current project's Discovery and open the Inbox's reply panel there (AI drafts, versions, tracked reply). |
 | **Analytics** | Engagement on your own published posts and comments, one day at a time (the day they were published, today by default): **Check** reads that day's posts and comments (likes/reactions, replies, reposts and views where the platform gives them, N/A otherwise), only when clicked, with daily limits per platform; there are no automatic background checks. Totals, breakdowns by platform, project and type, and each post or comment with its trend and readings. See [docs/ANALYTICS.md](docs/ANALYTICS.md). |
 | **Reports** | What was posted, edited and deleted in a date range, saved as CSV or PDF (see Reports below). |
 | **Accounts** | Connect LinkedIn, Reddit and X. A sign-in window of the app opens; sign in with your password ("Continue with Google/Apple" may not work there). It closes by itself once you're in. Status is checked at start-up and every 30 minutes. |
@@ -58,7 +142,7 @@ Below 1180 px wide the sidebar becomes an icon rail (names on hover).
 AI only drafts. Nothing is posted until you click Reply or Publish and confirm,
 and what is posted is the text in the box, edited or not.
 
-- **On a post** (Inbox): **Suggest a reply** or **Why this post?** reads the
+- **On a post** (Discovery): **Suggest a reply** or **Why this post?** reads the
   post once and returns the reply, why the post fits the project (fit and a
   0–100 score, the line it responds to, a summary) and **Why this comment?**
   (the approach, and a "Read before posting" warning when the post is a poor
@@ -137,7 +221,7 @@ comment posted today counts today even if its post was found last week.
 ### Reddit posts
 
 Reddit's filters removed posts made from any automated browser in the POC
-tests (2026-10-07, see the POC README), whoever typed them, and kept posts
+tests (2026-10-07), whoever typed them, and kept posts
 made in Chrome started without automation. So Reddit posts are published by
 you:
 
@@ -189,12 +273,11 @@ npm run dist:mac   # dist/: …-mac-arm64.dmg (Apple Silicon) and …-mac-x64.dm
 npm run dist:win   # dist/: …-windows-x64-setup.exe, unsigned
 ```
 
-**Icons and logo.** The logos are in `build/brand/` (light, dark, colour).
-`python3 scripts/make-brand-assets.py` (Pillow; macOS for `.icns`) makes the
-app icon — the infinity mark on a white rounded square — as `build/icon.icns`,
-`build/icon.ico` and `build/icon.png`, the Windows tray icon, and the trimmed
-logos the app shows (`src/renderer/src/assets/brand/`: the light logo in light
-mode, the dark one in dark mode, the infinity mark in the narrow sidebar).
+**Icons and logo.** The app mark (two rising chevrons on an indigo tile) is
+drawn in code: `src/renderer/src/components/Brand.tsx` for the app, and
+`python3 scripts/make-brand-assets.py` (Pillow; macOS for `.icns`) for the app
+icon (`build/icon.icns`, `build/icon.ico`, `build/icon.png`) and the Windows
+tray icon.
 
 **Windows.** Build on a Windows PC (or a Windows CI runner) with `npm run
 dist:win`. A Mac can also build the installer, without setting the program

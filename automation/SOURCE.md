@@ -1,7 +1,7 @@
 # Reused POC code
 
-Copied from `~/Documents/growth-engine-poc` at commit `3acec92` (tag
-`poc-reference`). The POC itself is not modified.
+Copied from the earlier proof-of-concept (POC) project at commit `3acec92`
+(tag `poc-reference`). The POC itself is not modified.
 
 | File here | POC file | Change |
 |---|---|---|
@@ -14,8 +14,8 @@ Copied from `~/Documents/growth-engine-poc` at commit `3acec92` (tag
 | `worker/reddit-session.js` | `src/worker.js` | `redditOnPage`, `redditStatus`, `requireSession`, unchanged logic |
 | `worker/commands.js` | `src/worker.js` | `status`, `discover`, `comment`, `publish` (LinkedIn, X), `editPost`, `deletePost`, `findRedditPost`, `feasibility` (health check), `diagnostics`, with their helpers. New: `verifyRedditPost` (status of a Reddit post by its ID), `redditCounts` (upvotes, comments and posting time by ID), and an optional `keywords` argument on `discover` (a project's keyword groups, exclusions and matching mode; without it, discovery behaves as before). Results also carry X `counts`. LinkedIn discovery runs in a visible window only when the app runs from source (installed apps: hidden). Analytics: `engagement` and `findComment` (read-only). |
 
-`browser.js` was originally copied from `growth-engine-server/server/social/`
-at commit `0449f17` (see the POC's `automation/SOURCE.md`), with one change:
+`browser.js` was originally copied from the POC's earlier server code
+(`server/social/`, commit `0449f17`; see the POC's `automation/SOURCE.md`), with one change:
 the `--disable-blink-features=AutomationControlled` flag was removed, so the
 automation signal is not hidden.
 

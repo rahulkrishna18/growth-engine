@@ -62,10 +62,10 @@ function Shell() {
       <aside className={cx('drag flex w-16 shrink-0 flex-col border-r border-zinc-200 bg-zinc-100/70 px-2 pb-3 min-[1180px]:w-60 min-[1180px]:px-3 dark:border-zinc-800 dark:bg-zinc-900/60', OS === 'mac' ? 'pt-12' : 'pt-4')} data-sidebar>
         <div className="mb-4 px-2">
           <div className="hidden min-[1180px]:block">
-            <GrowthEngineLogo className="w-40" />
+            <GrowthEngineLogo />
             <div className="mt-1.5 text-[11.5px] text-zinc-500">Social Desktop · runs on {thisComputer}</div>
           </div>
-          <div className="flex justify-center min-[1180px]:hidden" title="Growth Engine"><GrowthEngineMark className="w-10" /></div>
+          <div className="flex justify-center min-[1180px]:hidden" title="Growth Engine"><GrowthEngineMark className="h-9 w-9" /></div>
         </div>
         <ProjectSwitcher onManage={() => setScreen('projects')} />
         <nav className="mt-4 flex flex-col gap-0.5">

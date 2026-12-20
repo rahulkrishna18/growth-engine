@@ -89,6 +89,9 @@ try {
 
   // Discover while signed out, through the UI.
   await win.click('[data-nav="search"]')
+  await win.waitForSelector('[data-quick-queries]')
+  const quick = await win.evaluate(() => { const form = document.querySelector('[data-quick-queries]').closest('form'); return { textareas: form.querySelectorAll('textarea').length, mustContain: /must contain/i.test(form.innerText) } })
+  record('E5b', 'Quick search: only the search phrases box, no "Must contain"', quick.textareas === 1 && !quick.mustContain, quick)
   await win.click('[data-search]')
   const searchError = await win.waitForSelector('[data-search-error]', { timeout: 90000 }).then((e) => e.textContent()).catch(() => '')
   record('E5', 'Search while signed out is refused with a clear message', /not signed in|connect|rejected/i.test(searchError), searchError)

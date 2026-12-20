@@ -338,7 +338,7 @@ nothing posted.
 
 | Item | Summary |
 |---|---|
-| Paid plans and free trial | A small Growth Engine billing server as the source of truth (Razorpay for India and international cards), signed entitlement tokens cached in SQLite with an offline grace period, plan limits enforced in the main process, read-only mode on expiry. |
+| Paid plans and free trial | A small billing server as the source of truth (Razorpay for India and international cards), signed entitlement tokens cached in SQLite with an offline grace period, plan limits enforced in the main process, read-only mode on expiry. |
 | Central login | Organisation or individual accounts across computers, using the reserved `organizations` / `auth_provider` columns. |
 | Per-person social accounts | Each person connects their own LinkedIn, Reddit and X. |
 | Public distribution | Developer ID signing and notarization (macOS), code signing (Windows), auto-update. |

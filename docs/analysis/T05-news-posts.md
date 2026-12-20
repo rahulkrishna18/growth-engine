@@ -1,6 +1,6 @@
 # T05 · Posts from recent and trending news (Phase 1)
 
-Planned with Rahul on 12 Nov 2026 and built (TRACKER.md, D8). Free Google News RSS only, no paid API.
+Planned on 12 Nov 2026 and built. Free Google News RSS only, no paid API.
 
 ## Flow
 1. **News** (sidebar), current project. First visit: one AI request suggests **5 news topics** from the

@@ -26,7 +26,7 @@ let prepared: Session | null = null
 function readerSession(): Session {
   if (prepared) return prepared
   const ses = session.fromPartition(PARTITION, { cache: false })
-  ses.setUserAgent(app.userAgentFallback.replace(/\s(Electron|growth-engine|Growth Engine ?Social ?Desktop)\/\S+/gi, ''))
+  ses.setUserAgent(app.userAgentFallback.replace(/\s(Electron|growth-engine|Growth ?Engine)\/\S+/gi, ''))
   ses.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
   ses.setPermissionCheckHandler(() => false)
   ses.on('will-download', (e) => e.preventDefault())

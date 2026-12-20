@@ -3,7 +3,7 @@
 // opens the window again, and its menu quits the app.
 import { Menu, Tray, nativeImage } from 'electron'
 
-// The Growth Engine infinity mark (scripts/make-brand-assets.py).
+// The Growth Engine mark (scripts/make-brand-assets.py).
 import trayIcon from '../assets/tray.png?asset'
 
 let tray: Tray | null = null

@@ -274,8 +274,8 @@ The renderer runs with `contextIsolation: true`, `sandbox: true` and
 
 ## 8. Automation layer (`automation/`)
 
-Plain JavaScript, loaded at runtime (not bundled), originally from the Growth Engine
-POC. Every change from the POC is listed in `automation/SOURCE.md`.
+Plain JavaScript, loaded at runtime (not bundled), originally from an earlier
+proof of concept (POC). Every change from the POC is listed in `automation/SOURCE.md`.
 
 | File | Runs in | Purpose and functionality |
 |---|---|---|

@@ -1,6 +1,6 @@
 # T07 · Comments and posts in the person's own writing style
 
-Analysed and agreed with Rahul on 10–11 Nov 2026, then built (see TRACKER.md, D7).
+Analysed on 10–11 Nov 2026, then built.
 
 ## What it does
 AI drafts of replies and posts follow how the person writes **English**: grammar patterns,
